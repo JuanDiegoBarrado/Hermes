@@ -1,7 +1,9 @@
+# Reads every Excel left in data/input/series_gimnasio/ (there is one in examples/input/), keeps its valid series
+# and delivers them as CSV to the server of the .env
 origin:
   location:
-    system: filesystem
-    pattern: ${OMNIS_STORAGE_TEMP_DIR}/series_gimnasio/*.xlsx
+    system: input
+    pattern: series_gimnasio/*.xlsx
   format: xlsx
 transforms:
   after:
@@ -9,8 +11,8 @@ transforms:
 destination:
   location:
     system: http
-    url: ${OMNIS_STORAGE_DATA_DIR}/raw/series_gimnasio
-    basic_auth: ${OMNIS_STORAGE_AUTH}
+    url: ${DELIVERY_URL}/series_gimnasio
+    basic_auth: ${DELIVERY_AUTH}
   format: csv
 schedule:
   cron: "0 6 * * *"
