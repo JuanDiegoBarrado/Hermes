@@ -22,3 +22,27 @@ services:
         bind:
           # A wrong WORKSPACE_DIR is an error, instead of a new empty folder that belongs to root
           create_host_path: false
+
+  # To upload files to data/input/ over HTTP (engine/src/input_server.py). Optional: it only starts with
+  # COMPOSE_PROFILES=input in the .env
+  hermes-input:
+    profiles: [input]
+    build: ./engine
+    image: hermes
+    command: ["python", "src/input_server.py"]
+    restart: unless-stopped
+    # The same as Hermes, so Hermes can move to done/ what is uploaded
+    user: "${HERMES_UID:-1000}:0"
+    environment:
+      INPUT_USERS: ${INPUT_USERS:-}
+      INPUT_DIR: /input
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${INPUT_PORT:-9001}:9001"
+    volumes:
+      # Only that folder: it sees nothing else of the workspace
+      - type: bind
+        source: ${WORKSPACE_DIR:-./workspace}/data/input
+        target: /input
+        bind:
+          create_host_path: false
