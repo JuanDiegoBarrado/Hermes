@@ -1,0 +1,17 @@
+# Reads a character of a public API and keeps three of its columns. It has no schedule, so it only runs when
+# asked: python engine/src/main.py run simpsons_personajes
+origin:
+  location:
+    system: http
+    url: https://thesimpsonsapi.com/api/characters/1
+  format: json
+transforms:
+  after:
+    - name: simpsons.select_columns
+      options:
+        columns: [name, age, occupation]
+destination:
+  location:
+    system: output
+    path: simpsons_personajes.csv
+  format: csv

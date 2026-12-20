@@ -1,31 +1,49 @@
-# Hermes en modo servidor: docker compose up -d --build
-#
-# output/ y .garminconnect/ están en el repo con un .gitkeep, así que existen al clonar: si no,
-# Docker las crearía como root y Hermes no podría escribir en ellas. Los tokens de Garmin van en
-# .garminconnect/.
+# Hermes in server mode: docker compose up -d --build
 services:
   hermes:
-    build: .
+    build: ./engine
     image: hermes
     restart: unless-stopped
-    # El mismo UID que el AIRFLOW_UID de Omnis, que es con el que omnis-storage crea los Excels
-    # de temp/: si no, Hermes no podría moverlos a done/
+    # The owner of the workspace, so Hermes can write in it and you can read what it writes
     user: "${HERMES_UID:-1000}:0"
     env_file: .env
     environment:
-      # La hora de los cron de los jobs que no dicen su timezone
-      TZ: Europe/Madrid
-      # El tokenstore por defecto de Garmin es ~/.garminconnect
-      HOME: /home/hermes
-      OMNIS_STORAGE_TEMP_DIR: /data/temp
+      # Where the workspace is inside the container. The WORKSPACE_DIR of the .env is where it is on this machine
+      WORKSPACE_DIR: /workspace
+      # The local time, for the jobs that don't say their timezone
+      TZ: ${TZ:-UTC}
     extra_hosts:
-      # Para llegar al storage de Omnis por su puerto publicado en esta máquina: en el .env,
-      # OMNIS_STORAGE_DATA_DIR=http://host.docker.internal:9000
+      # So a job can reach another service of this machine, by its port: http://host.docker.internal:<port>
       - "host.docker.internal:host-gateway"
     volumes:
-      - ./jobs:/app/jobs:ro
-      - ./transforms:/app/transforms:ro
-      - ./output:/app/output
-      - ./.garminconnect:/home/hermes/.garminconnect
-      # La carpeta temp/ del storage de Omnis en esta máquina, la del OMNIS_STORAGE_TEMP_DIR del .env
-      - ${OMNIS_STORAGE_TEMP_DIR:?falta OMNIS_STORAGE_TEMP_DIR en el .env}:/data/temp
+      - type: bind
+        source: ${WORKSPACE_DIR:-./workspace}
+        target: /workspace
+        bind:
+          # A wrong WORKSPACE_DIR is an error, instead of a new empty folder that belongs to root. Docker
+          # Desktop creates it anyway: there it is Hermes that stops, as it has no jobs/
+          create_host_path: false
+
+  # To upload files to data/input/ over HTTP (engine/src/input_server.py). Optional: it only starts with
+  # COMPOSE_PROFILES=input in the .env
+  hermes-input:
+    profiles: [input]
+    build: ./engine
+    image: hermes
+    command: ["python", "src/input_server.py"]
+    restart: unless-stopped
+    # The same as Hermes, so Hermes can move to done/ what is uploaded
+    user: "${HERMES_UID:-1000}:0"
+    environment:
+      INPUT_USERS: ${INPUT_USERS:-}
+      INPUT_DIR: /input
+      TZ: ${TZ:-UTC}
+    ports:
+      - "${INPUT_PORT:-9001}:9001"
+    volumes:
+      # Only that folder: it sees nothing else of the workspace
+      - type: bind
+        source: ${WORKSPACE_DIR:-./workspace}/data/input
+        target: /input
+        bind:
+          create_host_path: false

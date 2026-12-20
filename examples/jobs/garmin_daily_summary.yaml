@@ -1,0 +1,20 @@
+# Yesterday's summary of Garmin Connect (steps, sleep, HRV, training readiness, weight...), one file per day.
+# Disabled: it needs the tokens of a Garmin session in data/garmin/
+origin:
+  location:
+    system: garmin
+    dataset: daily_summary
+    date: yesterday
+    days: 1
+  format: json
+transforms:
+  after:
+    - name: garmin.daily_summary
+destination:
+  location:
+    system: output
+    path: garmin/daily_summary_{timestamp}.csv
+  format: csv
+schedule:
+  cron: "0 6 * * *"
+enabled: false

@@ -12,7 +12,8 @@ Each job is one YAML file.**
 [![Raspberry Pi](https://img.shields.io/badge/Raspberry%20Pi%205-supported-A22846?logo=raspberrypi&logoColor=white)](https://www.raspberrypi.com/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-[What it is](#what-it-is) · [Quickstart](#quickstart) · [Writing a job](#writing-a-job) · [Server mode](#server-mode)
+[What it is](#what-it-is) · [Quickstart](#quickstart) · [Your workspace](#your-workspace) · [Writing a job](#writing-a-job) ·
+[Uploading files](#uploading-files) · [Server mode](#server-mode)
 
 </div>
 
@@ -24,12 +25,10 @@ Hermes is a small extraction service. A **job** reads data from an origin (a fol
 Connect...), runs it through Python functions you write, and writes it to a destination in the format you choose.
 Run a job once from the command line, or leave Hermes in **server mode** to run every job on its cron.
 
-It is the producer of [Omnis](https://github.com/JuanDiegoBarrado/Omnis): the jobs it ships deliver the Garmin
-activities, the daily health summary and the gym's Excels to Omnis's storage, as CSV, every morning.
-
 ```mermaid
 flowchart LR
     subgraph Origins
+        IN[(Files left<br/>in data/input)]
         FS[(Folder)]
         HTTP[HTTP GET]
         S3[(S3)]
@@ -41,7 +40,7 @@ flowchart LR
     end
     subgraph Destinations
         FS2[(Folder)]
-        HTTP2[HTTP POST<br/>e.g. Omnis storage]
+        HTTP2[HTTP POST]
         S32[(S3)]
     end
     Origins --> R
@@ -50,6 +49,7 @@ flowchart LR
 
 - **A job is data, not code**: its origin, its destination and its schedule live in `jobs/<job>.yaml`. Python is only
   for shaping the data, in plain functions in `transforms/`.
+- **Everything of yours is in one folder**, the [workspace](#your-workspace): updating Hermes never touches it.
 - **Folders work as landing zones**: a job can read every pending file of a folder and move each one to `done/` as
   soon as its output is written, so each run only sees what is pending.
 - **Secrets stay out of the jobs**: `${VARIABLE}` in a job is read from the environment or the `.env`.
@@ -59,25 +59,29 @@ flowchart LR
 
 ## Quickstart
 
-You need Python 3.11+, or Docker.
+You need Docker with Compose v2 (or Python 3.11+, see [Without Docker](#without-docker)).
 
 ```bash
 git clone https://github.com/JuanDiegoBarrado/Hermes.git
 cd Hermes
-cp .env.example .env          # and fill in what your jobs use (see Configuration)
-python -m venv .venv
-.venv/bin/pip install -r requirements.txt          # .venv\Scripts\pip on Windows
+cp .env.example .env
+cp -r examples/jobs examples/transforms workspace/
+docker compose up -d --build
 ```
 
-Run the example job, which reads a character from a public API and keeps three of its columns:
+Hermes is now in [server mode](#server-mode). Run one of the [examples](#the-examples) by hand, which reads a
+character from a public API and keeps three of its columns:
 
 ```bash
-.venv/bin/python src/main.py run simpsons_personajes
-cat output/simpsons_personajes.csv
+docker compose exec hermes python src/main.py run simpsons_personajes
+cat workspace/data/output/simpsons_personajes.csv
 ```
 
-Run the commands from the Hermes folder: the relative paths of the jobs (`output/...`) are relative to the folder you
-run from.
+From here on, add your own jobs to `workspace/jobs/` and delete the examples you don't want. Hermes picks up the
+changes by itself.
+
+On Linux (a Raspberry Pi 5 included), `HERMES_UID` in the `.env` has to be the output of `id -u`. Hermes runs as that
+user, so what it writes in the workspace is yours and not root's.
 
 | Command | What it does |
 |---|---|
@@ -85,38 +89,55 @@ run from.
 | `python src/main.py serve` | Server mode: runs every job with a `schedule` and `enabled` on its cron, until Ctrl+C. |
 | `python src/main.py serve <job> ...` | Server mode, but only for the jobs named, even disabled ones. |
 
-### With Docker
+### Without Docker
 
-On the machine where Omnis runs (a Raspberry Pi 5 included), from this folder:
-
-```bash
-cp .env.example .env          # HERMES_UID is Omnis's AIRFLOW_UID; set the OMNIS_STORAGE_* variables
-docker compose up -d --build
-docker compose logs -f hermes
-```
-
-The container runs `serve`, restarts with the machine, and reaches Omnis's storage on its host
-(`http://host.docker.internal:9000`). `jobs/` and `transforms/` are mounted from this folder, so editing them needs
-no rebuild; only a change in `src/` does. To run one job now:
+From the folder of Hermes, after copying the `.env` and the examples as above:
 
 ```bash
-docker compose exec hermes python src/main.py run garmin_activities
+python -m venv .venv
+.venv/bin/pip install -r engine/requirements.txt          # .venv\Scripts\pip on Windows
+.venv/bin/python engine/src/main.py run simpsons_personajes
 ```
 
-Hermes runs as `HERMES_UID`, which has to be Omnis's `AIRFLOW_UID`. That's the user `omnis-storage` saves the
-uploaded Excels as, and with any other user Hermes can't move them to `done/`. `output/` and `.garminconnect/` come
-with the repo, so they belong to you and not to root.
+## Your workspace
+
+`workspace/` is the only folder you touch. The repo has it empty and ignores what you put in it, so a `git pull`
+never conflicts with your jobs.
+
+```
+workspace/
+├── jobs/                 your jobs, one YAML each
+├── transforms/           the functions they call
+└── data/
+    ├── input/            the files left for Hermes, in one folder per job
+    ├── output/           what the jobs write with the system output
+    └── garmin/           the tokens of your Garmin session, if you use it
+```
+
+**To keep it in a repo of your own**, copy it out of Hermes and say where it is in the `.env`, with an absolute path
+or one relative to the folder of Hermes:
+
+```bash
+cp -r workspace ../my-hermes && git -C ../my-hermes init
+# In the .env:  WORKSPACE_DIR=../my-hermes
+```
+
+> [!IMPORTANT]
+> `data/.gitignore` is what keeps your data and tokens out of that repo. To empty `data/`, delete what is inside its
+> folders, not `data/` itself.
+
+A `WORKSPACE_DIR` that doesn't exist, or has no `jobs/` in it, is an error: Hermes doesn't start.
 
 ## Writing a job
 
-A job is a YAML file in `jobs/`, and its name is the file name: `jobs/garmin_activities.yaml` is the job
-`garmin_activities`.
+A job is a YAML file in the `jobs/` of the workspace, and its name is the file name: `jobs/ventas.yaml` is the job
+`ventas`.
 
 ```yaml
 origin:
   location:
-    system: filesystem                          # where it reads; the other keys are its options
-    pattern: input/ventas/*.xlsx
+    system: input                               # where it reads; the other keys are its options
+    pattern: ventas/*.xlsx
   format: xlsx                                  # how to parse what it reads
 transforms:                                     # optional, and so are before and after
   before:                                       # on the bytes read, before parsing
@@ -128,8 +149,8 @@ transforms:                                     # optional, and so are before an
 destination:
   location:
     system: http
-    url: ${OMNIS_STORAGE_DATA_DIR}/raw/ventas   # ${...}: from the environment or the .env
-    basic_auth: ${OMNIS_STORAGE_AUTH}
+    url: ${DELIVERY_URL}/ventas                 # ${...}: from the environment or the .env
+    basic_auth: ${DELIVERY_AUTH}
   format: csv                                   # how to write it
 schedule:                                       # optional: without it, the job only runs when asked
   cron: "0 6 * * *"                             # every day at 06:00
@@ -141,10 +162,16 @@ enabled: true                                   # optional (true by default); fa
 
 | `system` | As origin | As destination | Options |
 |---|:---:|:---:|---|
-| `filesystem` | ✅ | ✅ | `path`, or `pattern` in an origin (see [Landing zones](#landing-zones)) |
+| `input` | ✅ | | `path` or `pattern` (see [Landing zones](#landing-zones)), inside `data/input/` |
+| `output` | | ✅ | `path`, inside `data/output/` |
+| `filesystem` | ✅ | ✅ | The same options, anywhere on the machine: an absolute path, or one relative to the folder Hermes runs from |
 | `http` | ✅ GET | ✅ POST | `url`, `headers`; in a destination, `method` (`POST`) and `basic_auth` (`user:password`) |
 | `s3` | ✅ | ✅ | `bucket`, `key`. boto3 finds the credentials (environment, `~/.aws`, a role...) |
-| `garmin` | ✅ | | `dataset` (`activities` or `daily_summary`), `date` (`today`, `yesterday` or `YYYY-MM-DD`; `yesterday` by default), `days` (`1`), `tokenstore` (`~/.garminconnect`) |
+| `garmin` | ✅ | | `dataset` (`activities` or `daily_summary`), `date` (`today`, `yesterday` or `YYYY-MM-DD`; `yesterday` by default), `days` (`1`), `tokenstore` (`data/garmin/`) |
+
+Use `input` and `output` unless you need a folder outside the workspace. They can't leave theirs: a path that does,
+with `..` or by being absolute, is an error. In Docker, `filesystem` only sees the folders mounted in the container,
+so any other has to be added to the volumes of the compose.
 
 ### Formats
 
@@ -173,13 +200,13 @@ anything.
 
 ### Landing zones
 
-With `path`, a `filesystem` origin reads that file on every run and leaves it where it is. With **`pattern`**, it
+With `path`, an `input` or `filesystem` origin reads that file on every run and leaves it where it is. With **`pattern`**, it
 reads every file of the folder whose name matches (`*`, `?`, `[...]`, in the name only, not in subfolders), by
 name order, and **moves each one to `done/`** in that folder, as `<name>_<YYYYMMDDHHMMSS><ext>` (UTC), as soon as its
 output is written. Each run then only sees what is pending:
 
 ```
-input/ventas/
+data/input/ventas/
 ├── enero.xlsx            ← pending: the next run reads it
 └── done/
     └── diciembre_20261127060002.xlsx
@@ -196,8 +223,8 @@ In a destination, every text option can say where each file goes:
 ```yaml
 destination:
   location:
-    system: filesystem
-    path: output/ventas/{name}_{timestamp}.csv
+    system: output
+    path: ventas/{name}_{timestamp}.csv
   format: csv
 ```
 
@@ -206,6 +233,33 @@ destination:
 `${NAME}`, anywhere in a job, is replaced by that environment variable when the job is read (a variable already set
 wins over the `.env`). A job that uses an undefined variable is not valid, so credentials and paths that change
 between machines live in the `.env` and never in the repo.
+
+## Uploading files
+
+If whoever has the files can't write in `data/input/`, Hermes has a small HTTP server that leaves them there. It is
+optional. In the `.env`:
+
+```bash
+COMPOSE_PROFILES=input                # starts it with docker compose up -d
+INPUT_USERS=uploader:a-password       # name:password pairs separated by commas
+INPUT_PORT=9001
+```
+
+Create the folder of the job, and upload a file to it:
+
+```bash
+mkdir -p workspace/data/input/ventas
+curl -u uploader:a-password --data-binary @enero.xlsx http://localhost:9001/input/ventas/enero.xlsx
+```
+
+- **It only takes files in**: it doesn't list, send or delete them. It sees `data/input/` and nothing else.
+- **The folder must exist**: a mistyped one is an error (404), instead of a file that no job reads.
+- **Nothing is replaced**: if `enero.xlsx` is still pending, the new one is kept as `enero_2.xlsx`.
+- **A job never reads half a file**: it shows up in its folder when it is whole. The limit is 50 MB.
+
+> [!WARNING]
+> It speaks plain HTTP, so the password and the files travel unencrypted. Keep its port in your local network or a
+> VPN, or put it behind a proxy with HTTPS.
 
 ## Server mode
 
@@ -233,17 +287,31 @@ between machines live in the `.env` and never in the repo.
 > can take up to `HERMES_WAKEUP_SECONDS`. To quit at once, close the window or kill the process (a job running is cut
 > short), or lower `HERMES_WAKEUP_SECONDS` in the `.env`. On Linux, Ctrl+C and SIGTERM cut the sleep at once.
 
-## The jobs it ships
+## The examples
 
-| Job | Reads | Delivers to Omnis | When |
+`examples/` has jobs to try and to start yours from. Copy what you want to the workspace.
+
+| Job | Reads | Writes | When |
 |---|---|---|---|
-| `garmin_activities` | Yesterday's Garmin activities | `raw/activities` | Daily, 06:00 |
-| `garmin_daily_summary` | Yesterday's summary, sleep, HRV, training readiness and weight | `raw/daily_summary` | Daily, 06:00 |
-| `series_gimnasio` | The gym's Excels uploaded to Omnis's `temp/series_gimnasio/` (the valid rows of the `series_*` sheets) | `raw/series_gimnasio` | Daily, 06:00 |
-| `simpsons_personajes` | A character of a public API | `output/simpsons_personajes.csv` | When asked (example) |
+| `simpsons_personajes` | A character of a public API | `data/output/simpsons_personajes.csv` | When asked |
+| `series_gimnasio` | The Excels of gym series left in `data/input/series_gimnasio/` (the valid rows of the `series_*` sheets) | A POST to `${DELIVERY_URL}/series_gimnasio` | Daily, 06:00 |
+| `garmin_activities` | Yesterday's Garmin activities | `data/output/garmin/` | Disabled |
+| `garmin_daily_summary` | Yesterday's summary, sleep, HRV, training readiness and weight | `data/output/garmin/` | Disabled |
 
-The Garmin jobs log in with the session tokens in `.garminconnect/` (mounted at `~/.garminconnect` in Docker), and
-don't keep any password.
+**`series_gimnasio`** chains Hermes with whatever takes its files: any server that takes a POST, as
+[Omnis](https://github.com/JuanDiegoBarrado/Omnis) does. `DELIVERY_URL` and `DELIVERY_AUTH` say which. With the
+[input server](#uploading-files) on, there is an Excel of made-up series to try it:
+
+```bash
+mkdir -p workspace/data/input/series_gimnasio
+curl -u uploader:change-me --data-binary @examples/input/series_gimnasio/ejemplo.xlsx \
+  http://localhost:9001/input/series_gimnasio/ejemplo.xlsx
+docker compose exec hermes python src/main.py run series_gimnasio
+```
+
+**The jobs of Garmin** log in with the tokens of a session of
+[garminconnect](https://github.com/cyberjunky/python-garminconnect), which go in `data/garmin/`. Hermes doesn't keep
+any password. To turn them on, put the tokens there and delete `enabled: false`.
 
 ## Configuration
 
@@ -252,18 +320,22 @@ is never committed).
 
 | Variable | What it is | Default |
 |---|---|---|
+| `WORKSPACE_DIR` | Where your [workspace](#your-workspace) is, absolute or relative to the folder of Hermes | `./workspace` |
+| `TZ` | Docker only: the time zone of the jobs that don't say theirs | `UTC` |
 | `HERMES_WAKEUP_SECONDS` | In server mode, the longest it sleeps before checking the clock and the jobs again | `900` |
-| `HERMES_UID` | Docker only: the user the container runs as. It has to be Omnis's `AIRFLOW_UID` | `1000` |
+| `HERMES_UID` | Docker only: the user the containers run as, which has to own the workspace | `1000` |
+| `COMPOSE_PROFILES` | Docker only: `input` to start the [input server](#uploading-files) | (not started) |
+| `INPUT_USERS` | Who can upload files, as `name:password` pairs separated by commas | |
+| `INPUT_PORT` | The port of the input server on this machine | `9001` |
 | `ALERT_EMAIL` | Who gets an e-mail when a job fails in server mode | (no e-mails) |
 | `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` | The SMTP server the e-mails go through, and its user, who is also the sender. Gmail: `smtp.gmail.com` and an app password, not the account's | (no e-mails) |
 | `SMTP_PORT` | `465` uses TLS, any other STARTTLS | `587` |
-| `OMNIS_STORAGE_DATA_DIR` | URL of Omnis's storage, with no `/` at the end. Docker: `http://host.docker.internal:<STORAGE_PORT>` | |
-| `OMNIS_STORAGE_AUTH` | One of Omnis's `STORAGE_USERS`, as `user:password` | |
-| `OMNIS_STORAGE_TEMP_DIR` | Omnis's `omnis-storage/data/temp` on this machine, relative to Hermes or absolute, with no `/` at the end | |
 
 The e-mails are sent only when `ALERT_EMAIL`, `SMTP_HOST`, `SMTP_USER` and `SMTP_PASSWORD` are all set. Setting
-only some logs a warning on start. The `OMNIS_STORAGE_*` variables are only needed by the jobs that use them, and any
-other variable can be used in a job as `${NAME}`.
+only some logs a warning on start. Any other variable can be used in a job as
+`${NAME}`: `DELIVERY_URL` and `DELIVERY_AUTH`, in `.env.example`, are those of the example `series_gimnasio`.
+
+From the container, another service of the same machine is at `http://host.docker.internal:<its port>`.
 
 ## Layout
 
@@ -271,25 +343,36 @@ Hermes follows a hexagonal architecture: the domain and the use cases know nothi
 every system or format is an adapter behind a port.
 
 ```
-jobs/                     one YAML per job
-transforms/               the functions the jobs call, one file per subject
-src/
-├── main.py               wires the adapters together and starts the CLI
-├── domain/               Job, Origin, Destination, Location, Schedule, Transformation
-├── application/
-│   ├── ports/            what the use cases need: Reader, Writer, Parser, Serializer, Lister, Notifier, repositories
-│   ├── factories/        pick the adapter of each system or format
-│   └── services/         the use cases: run a job, run the jobs that are due
-└── infrastructure/
-    ├── adapters/         readers, writers, parsers, serializers, listers, the e-mail notifier, the repositories
-    └── cli/              run and serve
-output/                   where the example job writes
-.garminconnect/           Garmin's session tokens (not committed)
+engine/
+├── src/
+│   ├── main.py               wires the adapters together and starts the CLI
+│   ├── input_server.py       the server to upload files, which runs on its own
+│   ├── domain/               Job, Origin, Destination, Location, Schedule, Transformation
+│   ├── application/
+│   │   ├── ports/            what the use cases need: Reader, Writer, Parser, Serializer, Lister, Notifier, repositories
+│   │   ├── factories/        pick the adapter of each system or format
+│   │   └── services/         the use cases: run a job, run the jobs that are due
+│   └── infrastructure/
+│       ├── adapters/         readers, writers, parsers, serializers, listers, the e-mail notifier, the repositories
+│       └── cli/              run and serve
+└── tests/
+examples/                     jobs, transforms and an Excel to copy to the workspace
+workspace/                    yours
 ```
 
 **Adding a system or a format** is an adapter and one line: write a class that implements its port (a `Reader`
-takes its location's options as arguments and returns bytes), and add it to its factory in `src/main.py`. The jobs
-can use it straight away.
+takes its location's options as arguments and returns bytes), and add it to its factory in `engine/src/main.py`. The
+jobs can use it straight away.
+
+### Tests
+
+```bash
+.venv/bin/pip install -r engine/requirements-dev.txt
+.venv/bin/python -m pytest engine
+```
+
+They need no network nor Docker. Every test starts with a docstring that says what it checks and what is broken if it
+fails.
 
 ## License
 

@@ -1,20 +1,15 @@
 __pycache__/
 *.py[cod]
-*.egg-info/
 .venv/
-venv/
 .pytest_cache/
-build/
-dist/
-
-# Datos generados en ejecución. output/ está en el repo con un .gitkeep, así que existe al clonar
-# y es de quien clona: si la creara Docker, sería de root y Hermes no podría escribir en ella
-output/*
-!output/.gitkeep
-input/
-
-# Tokens de la sesión de Garmin (montados en el contenedor), con un .gitkeep por lo mismo
-.garminconnect/*
-!.garminconnect/.gitkeep
+# What Excel leaves beside a file while it is open
+~$*
 
 .env
+
+# workspace/ is yours: the repo only has its empty folders, so a git pull never touches what you put
+# in it. To version it, keep it in a repo of its own (WORKSPACE_DIR in the .env)
+/workspace/**
+!/workspace/**/
+!/workspace/**/.gitkeep
+!/workspace/data/.gitignore
