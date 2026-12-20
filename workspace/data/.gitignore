@@ -1,0 +1,6 @@
+# What comes in, goes out or is generated never reaches a repo, only the folders it goes in. It also
+# protects a workspace with a repo of its own, so don't delete this file
+*
+!*/
+!.gitkeep
+!/.gitignore

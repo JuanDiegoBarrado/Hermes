@@ -1,13 +1,14 @@
 """Punto de arranque de Hermes: monta las piezas concretas y lanza la línea de comandos.
 
-    python src/main.py run <job>
-    python src/main.py serve [job ...]
+    python engine/src/main.py run <job>
+    python engine/src/main.py serve [job ...]
 
-Los jobs se leen de jobs/ y las transformaciones de transforms/ (en la raíz de Hermes);
-las rutas relativas de los jobs (p. ej. output/...) son relativas a la carpeta desde la
-que se ejecuta.
+Todo lo del usuario está en el workspace: los jobs en jobs/, las transformaciones en transforms/ y
+los datos en data/.
 
 Configuración en el .env de la raíz de Hermes (una variable de entorno ya definida manda):
+    WORKSPACE_DIR           la carpeta del workspace, absoluta o relativa a la raíz de Hermes (por
+                            defecto: workspace)
     HERMES_WAKEUP_SECONDS   en modo servidor, cada cuánto se despierta como mucho (por defecto: 900)
 
     Correo de aviso cuando falla un job en modo servidor. Si falta alguna (salvo SMTP_PORT),
@@ -18,17 +19,14 @@ Configuración en el .env de la raíz de Hermes (una variable de entorno ya defi
     SMTP_USER
     SMTP_PASSWORD           en Gmail: smtp.gmail.com, 587 y una contraseña de aplicación (no la de la cuenta)
 
-    Las que usen los jobs con ${NOMBRE} (ver YamlJobRepository). Para entregar a Omnis:
-    OMNIS_STORAGE_DATA_DIR  la URL del storage de Omnis, sin / al final (p. ej. http://localhost:9000)
-    OMNIS_STORAGE_AUTH      "<usuario>:<contraseña>", uno de los de STORAGE_USERS (p. ej. producer:change-me)
-    OMNIS_STORAGE_TEMP_DIR  la carpeta temp/ del storage de Omnis, sin / al final, de donde se leen
-                            los Excels subidos (p. ej. ../Omnis/omnis-storage/data/temp)
+    Las que usen los jobs con ${NOMBRE} (ver YamlJobRepository).
 """
 
 import logging
 import os
 import sys
 from datetime import timedelta
+from functools import partial
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -62,10 +60,19 @@ from infrastructure.adapters.writers.http_writer import HttpWriter
 from infrastructure.adapters.writers.s3_writer import S3Writer
 from infrastructure.cli.app import main
 
-ROOT = Path(__file__).resolve().parents[1]
+# La carpeta de Hermes, con el .env y, por defecto, el workspace. En la imagen de Docker es /
+ROOT = Path(__file__).resolve().parents[2]
 
 # Lo que necesita el correo de aviso. SMTP_PORT es opcional (587 por defecto)
 EMAIL_VARIABLES = ("ALERT_EMAIL", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
+
+
+def workspace_dir() -> Path:
+    """The folder with everything of the user: jobs/, transforms/ and data/."""
+    workspace = ROOT / (os.getenv("WORKSPACE_DIR") or "workspace")
+    if not workspace.is_dir():
+        raise ValueError(f"WORKSPACE_DIR is not a folder: {workspace}")
+    return workspace
 
 
 def wakeup_seconds() -> float:
@@ -95,13 +102,19 @@ def build_notifier() -> EmailNotifier | None:
     )
 
 
-def build_run_job_service(jobs: YamlJobRepository) -> RunJobService:
+def build_run_job_service(jobs: YamlJobRepository, workspace: Path) -> RunJobService:
     return RunJobService(
         jobs=jobs,
-        transformations=PythonTransformationRepository(ROOT / "transforms"),
+        transformations=PythonTransformationRepository(workspace / "transforms"),
         listers=ListerFactory({"filesystem": LocalFilesystemLister}),
         readers=ReaderFactory(
-            {"filesystem": FilesystemReader, "http": HttpReader, "s3": S3Reader, "garmin": GarminReader}
+            {
+                "filesystem": FilesystemReader,
+                "http": HttpReader,
+                "s3": S3Reader,
+                # A job can still give its own tokenstore
+                "garmin": partial(GarminReader, tokenstore=str(workspace / "data" / "garmin")),
+            }
         ),
         parsers=ParserFactory({"csv": CsvParser, "json": JsonParser, "yaml": YamlParser, "xlsx": XlsxParser}),
         serializers=SerializerFactory({"csv": CsvSerializer, "json": JsonSerializer, "yaml": YamlSerializer}),
@@ -112,8 +125,9 @@ def build_run_job_service(jobs: YamlJobRepository) -> RunJobService:
 if __name__ == "__main__":
     load_dotenv(ROOT / ".env")
     wakeup = wakeup_seconds()
-    jobs = YamlJobRepository(ROOT / "jobs")
-    run_job = build_run_job_service(jobs)
+    workspace = workspace_dir()
+    jobs = YamlJobRepository(workspace / "jobs")
+    run_job = build_run_job_service(jobs, workspace)
     # Retraso a partir del cual se avisa: el bucle despierta a la hora de cada disparo, así que
     # pasarse de su tope de espera solo ocurre si el equipo estuvo suspendido o muy ocupado.
     run_due_jobs = RunDueJobsService(jobs, run_job, late_after=timedelta(seconds=wakeup), notifier=build_notifier())

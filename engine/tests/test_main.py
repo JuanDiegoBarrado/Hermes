@@ -1,15 +1,19 @@
-"""Tests of main.py: what Hermes takes from the environment when it starts."""
+"""Tests of main.py: what Hermes takes from the environment when it starts, and how it is wired."""
+
+from pathlib import Path
 
 import pytest
 
 import main
+from infrastructure.adapters.readers import garmin_reader
+from infrastructure.adapters.repositories.job_repositories.yaml_job_repository import YamlJobRepository
 
 SMTP = {"ALERT_EMAIL": "jd@example.com", "SMTP_HOST": "smtp.example.com", "SMTP_USER": "u", "SMTP_PASSWORD": "p"}
 
 
 @pytest.fixture(autouse=True)
 def clean_environment(monkeypatch):
-    for name in (*SMTP, "SMTP_PORT", "HERMES_WAKEUP_SECONDS"):
+    for name in (*SMTP, "SMTP_PORT", "HERMES_WAKEUP_SECONDS", "WORKSPACE_DIR"):
         monkeypatch.delenv(name, raising=False)
 
 
@@ -50,3 +54,86 @@ def test_there_are_e_mails_only_with_everything_set(monkeypatch):
     assert main.build_notifier() is not None
     monkeypatch.setenv("SMTP_HOST", "")
     assert main.build_notifier() is None
+
+
+def test_the_workspace_is_the_folder_configured(monkeypatch, tmp_path):
+    """
+    Checks: the workspace is workspace/ in the folder of Hermes, the one of WORKSPACE_DIR when it is set,
+    relative to the folder of Hermes unless it is absolute.
+
+    If it fails: Hermes would run the jobs of another folder, or none.
+    """
+    root = Path(__file__).parents[2]
+    assert main.workspace_dir() == root / "workspace"
+    monkeypatch.setenv("WORKSPACE_DIR", "examples")
+    assert main.workspace_dir() == root / "examples"
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    assert main.workspace_dir() == tmp_path
+
+
+def test_a_workspace_that_does_not_exist_stops_hermes(monkeypatch, tmp_path):
+    """
+    Checks: a WORKSPACE_DIR that isn't a folder fails with a ValueError.
+
+    If it fails: the server would start with a mistyped WORKSPACE_DIR, find no jobs and run nothing.
+    """
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "wrokspace"))
+
+    with pytest.raises(ValueError):
+        main.workspace_dir()
+
+
+def run(workspace: Path, name: str, job: str) -> None:
+    """Runs a job of the workspace, with everything wired as main.py does."""
+    (workspace / "jobs").mkdir(exist_ok=True)
+    (workspace / "jobs" / f"{name}.yaml").write_text(job, encoding="utf-8")
+    main.build_run_job_service(YamlJobRepository(workspace / "jobs"), workspace).execute(name)
+
+
+def test_runs_the_jobs_and_transforms_of_the_workspace(tmp_path):
+    """
+    Checks: a job of the workspace's jobs/ finds its transform in the workspace's transforms/.
+
+    If it fails: nothing the user writes in the workspace would run.
+    """
+    (tmp_path / "transforms").mkdir()
+    (tmp_path / "transforms" / "table.py").write_text("def double(data): return data * 2\n", encoding="utf-8")
+    (tmp_path / "in.csv").write_text("a\n1\n", encoding="utf-8")
+    folder = tmp_path.as_posix()
+
+    run(tmp_path, "sales", f"""
+origin: {{location: {{system: filesystem, path: "{folder}/in.csv"}}, format: csv}}
+transforms: {{after: [{{name: table.double}}]}}
+destination: {{location: {{system: filesystem, path: "{folder}/out.csv"}}, format: csv}}
+""")
+
+    assert (tmp_path / "out.csv").read_text(encoding="utf-8") == "a\n2\n"
+
+
+@pytest.mark.parametrize("own", [False, True], ids=["default", "own"])
+def test_garmin_takes_its_tokens_from_the_workspace(monkeypatch, tmp_path, own):
+    """
+    Checks: Garmin logs in with the tokens of data/garmin/ in the workspace, unless the job gives another
+    tokenstore (the test id says which).
+
+    If it fails: the tokens would have to be somewhere the workspace doesn't cover, and Garmin ask for a login.
+    """
+    used = []
+
+    class Garmin:
+        def login(self, tokenstore):
+            used.append(Path(tokenstore))
+
+        def get_activities_by_date(self, start, end):
+            return [{"id": 1}]
+
+    monkeypatch.setattr(garmin_reader, "Garmin", Garmin)
+
+    option = f', tokenstore: "{(tmp_path / "mine").as_posix()}"' if own else ""
+
+    run(tmp_path, "activities", f"""
+origin: {{location: {{system: garmin, dataset: activities{option}}}, format: json}}
+destination: {{location: {{system: filesystem, path: "{tmp_path.as_posix()}/out.csv"}}, format: csv}}
+""")
+
+    assert used == [tmp_path / "mine" if own else tmp_path / "data" / "garmin"]
