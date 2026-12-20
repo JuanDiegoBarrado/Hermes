@@ -2,6 +2,8 @@ __pycache__/
 *.py[cod]
 .venv/
 .pytest_cache/
+# What Excel leaves beside a file while it is open
+~$*
 
 .env
 
