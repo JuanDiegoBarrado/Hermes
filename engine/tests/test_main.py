@@ -137,3 +137,54 @@ destination: {{location: {{system: filesystem, path: "{tmp_path.as_posix()}/out.
 """)
 
     assert used == [tmp_path / "mine" if own else tmp_path / "data" / "garmin"]
+
+
+def test_a_job_takes_its_files_from_input_and_leaves_them_in_output(tmp_path):
+    """
+    Checks: with `input` and `output`, a job reads the pending files of a folder of data/input/, writes in
+    data/output/ and moves each one to done/ beside where it was.
+
+    If it fails: the files left for Hermes wouldn't be read, or would be read again on every run.
+    """
+    folder = tmp_path / "data" / "input" / "sales"
+    folder.mkdir(parents=True)
+    (folder / "march.csv").write_text("a\n1\n", encoding="utf-8")
+
+    run(tmp_path, "sales", """
+origin: {location: {system: input, pattern: "sales/*.csv"}, format: csv}
+destination: {location: {system: output, path: "sales/{name}.csv"}, format: csv}
+""")
+
+    assert (tmp_path / "data" / "output" / "sales" / "march.csv").read_text(encoding="utf-8") == "a\n1\n"
+    assert [entry.name for entry in folder.iterdir()] == ["done"]
+    assert len(list((folder / "done").iterdir())) == 1
+
+
+@pytest.mark.parametrize("path", ["../secret.csv", "sales/../../secret.csv", "{folder}/secret.csv"])
+@pytest.mark.parametrize(
+    "origin, destination",
+    [
+        pytest.param('{{system: input, path: "{path}"}}', "{{system: output, path: out.csv}}", id="read"),
+        pytest.param('{{system: input, pattern: "{path}"}}', "{{system: output, path: out.csv}}", id="list"),
+        pytest.param("{{system: input, path: in.csv}}", '{{system: output, path: "{path}"}}', id="write"),
+    ],
+)
+def test_input_and_output_do_not_leave_their_folders(tmp_path, origin, destination, path):
+    """
+    Checks: a path that leaves data/input/ or data/output/, with .. or by being absolute, fails with a
+    ValueError, whether the job reads, lists or writes it (the test id says which).
+
+    If it fails: a job meant for the workspace would read or overwrite other files of the machine.
+    """
+    (tmp_path / "data" / "input").mkdir(parents=True)
+    (tmp_path / "data" / "input" / "in.csv").write_text("a\n1\n", encoding="utf-8")
+    (tmp_path / "data" / "secret.csv").write_text("a\n1\n", encoding="utf-8")
+    path = path.format(folder=(tmp_path / "data").as_posix())
+
+    with pytest.raises(ValueError):
+        run(tmp_path, "sales", f"""
+origin: {{location: {origin.format(path=path)}, format: csv}}
+destination: {{location: {destination.format(path=path)}, format: csv}}
+""")
+
+    assert (tmp_path / "data" / "secret.csv").read_text(encoding="utf-8") == "a\n1\n"

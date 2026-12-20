@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from application.ports.reader import Reader
 from domain.location import Location
 
@@ -8,7 +10,7 @@ class ReaderFactory:
     El diccionario {system: clase Reader} se le pasa al arrancar la aplicación.
     """
 
-    def __init__(self, readers: dict[str, type[Reader]]) -> None:
+    def __init__(self, readers: dict[str, Callable[..., Reader]]) -> None:
         self._readers = readers
 
     def create(self, location: Location) -> Reader:

@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 from application.ports.lister import Item, Lister
 from domain.location import Location
 
@@ -22,7 +24,7 @@ class ListerFactory:
     El diccionario {system: clase Lister} se le pasa al arrancar la aplicación.
     """
 
-    def __init__(self, listers: dict[str, type[Lister]]) -> None:
+    def __init__(self, listers: dict[str, Callable[[Location], Lister]]) -> None:
         self._listers = listers
 
     def create(self, location: Location) -> Lister:

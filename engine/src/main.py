@@ -103,22 +103,37 @@ def build_notifier() -> EmailNotifier | None:
 
 
 def build_run_job_service(jobs: YamlJobRepository, workspace: Path) -> RunJobService:
+    """The service with every system and format there is.
+
+    The systems `input` and `output` are `filesystem` inside data/input/ and data/output/ of the workspace.
+    """
+    data = workspace / "data"
     return RunJobService(
         jobs=jobs,
         transformations=PythonTransformationRepository(workspace / "transforms"),
-        listers=ListerFactory({"filesystem": LocalFilesystemLister}),
+        listers=ListerFactory(
+            {"filesystem": LocalFilesystemLister, "input": partial(LocalFilesystemLister, root=data / "input")}
+        ),
         readers=ReaderFactory(
             {
                 "filesystem": FilesystemReader,
+                "input": partial(FilesystemReader, root=data / "input"),
                 "http": HttpReader,
                 "s3": S3Reader,
                 # A job can still give its own tokenstore
-                "garmin": partial(GarminReader, tokenstore=str(workspace / "data" / "garmin")),
+                "garmin": partial(GarminReader, tokenstore=str(data / "garmin")),
             }
         ),
         parsers=ParserFactory({"csv": CsvParser, "json": JsonParser, "yaml": YamlParser, "xlsx": XlsxParser}),
         serializers=SerializerFactory({"csv": CsvSerializer, "json": JsonSerializer, "yaml": YamlSerializer}),
-        writers=WriterFactory({"filesystem": FilesystemWriter, "http": HttpWriter, "s3": S3Writer}),
+        writers=WriterFactory(
+            {
+                "filesystem": FilesystemWriter,
+                "output": partial(FilesystemWriter, root=data / "output"),
+                "http": HttpWriter,
+                "s3": S3Writer,
+            }
+        ),
     )
 
 
