@@ -57,6 +57,8 @@ flowchart LR
 - **Changes apply live**: the server reads the jobs and transforms again on every pass. Adding or editing a job
   needs no restart.
 
+Hermes is one of the tools of [Pantheum](https://github.com/JuanDiegoBarrado/Pantheum), and needs none of the others.
+
 ## Quickstart
 
 You need Docker with Compose v2 (or Python 3.11+, see [Without Docker](#without-docker)).
