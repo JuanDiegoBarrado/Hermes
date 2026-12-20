@@ -67,18 +67,23 @@ def test_the_workspace_is_the_folder_configured(monkeypatch, tmp_path):
     assert main.workspace_dir() == root / "workspace"
     monkeypatch.setenv("WORKSPACE_DIR", "examples")
     assert main.workspace_dir() == root / "examples"
+    (tmp_path / "jobs").mkdir()
     monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
     assert main.workspace_dir() == tmp_path
 
 
 def test_a_workspace_that_does_not_exist_stops_hermes(monkeypatch, tmp_path):
     """
-    Checks: a WORKSPACE_DIR that isn't a folder fails with a ValueError.
+    Checks: a WORKSPACE_DIR that doesn't exist, or has no jobs/ in it, fails with a ValueError.
 
     If it fails: the server would start with a mistyped WORKSPACE_DIR, find no jobs and run nothing.
     """
-    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path / "wrokspace"))
+    wrong = tmp_path / "wrokspace"
+    monkeypatch.setenv("WORKSPACE_DIR", str(wrong))
 
+    with pytest.raises(ValueError):
+        main.workspace_dir()
+    wrong.mkdir()  # as Docker Desktop does
     with pytest.raises(ValueError):
         main.workspace_dir()
 

@@ -126,7 +126,7 @@ cp -r workspace ../my-hermes && git -C ../my-hermes init
 > `data/.gitignore` is what keeps your data and tokens out of that repo. To empty `data/`, delete what is inside its
 > folders, not `data/` itself.
 
-A `WORKSPACE_DIR` that doesn't exist is an error: Hermes doesn't create it.
+A `WORKSPACE_DIR` that doesn't exist, or has no `jobs/` in it, is an error: Hermes doesn't start.
 
 ## Writing a job
 

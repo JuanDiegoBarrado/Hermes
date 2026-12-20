@@ -20,7 +20,8 @@ services:
         source: ${WORKSPACE_DIR:-./workspace}
         target: /workspace
         bind:
-          # A wrong WORKSPACE_DIR is an error, instead of a new empty folder that belongs to root
+          # A wrong WORKSPACE_DIR is an error, instead of a new empty folder that belongs to root. Docker
+          # Desktop creates it anyway: there it is Hermes that stops, as it has no jobs/
           create_host_path: false
 
   # To upload files to data/input/ over HTTP (engine/src/input_server.py). Optional: it only starts with

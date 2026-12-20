@@ -69,8 +69,9 @@ EMAIL_VARIABLES = ("ALERT_EMAIL", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
 def workspace_dir() -> Path:
     """The folder with everything of the user: jobs/, transforms/ and data/."""
     workspace = ROOT / (os.getenv("WORKSPACE_DIR") or "workspace")
-    if not workspace.is_dir():
-        raise ValueError(f"WORKSPACE_DIR is not a folder: {workspace}")
+    # Looks for jobs/, not only for the folder: Docker Desktop creates an empty one if it doesn't exist
+    if not (workspace / "jobs").is_dir():
+        raise ValueError(f"WORKSPACE_DIR is not a workspace, it has no folder jobs/: {workspace}")
     return workspace
 
 
