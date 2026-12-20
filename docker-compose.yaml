@@ -2,7 +2,6 @@
 services:
   hermes:
     build: ./engine
-    image: hermes
     restart: unless-stopped
     # The owner of the workspace, so Hermes can write in it and you can read what it writes
     user: "${HERMES_UID:-1000}:0"
@@ -29,7 +28,6 @@ services:
   hermes-input:
     profiles: [input]
     build: ./engine
-    image: hermes
     command: ["python", "src/input_server.py"]
     restart: unless-stopped
     # The same as Hermes, so Hermes can move to done/ what is uploaded
