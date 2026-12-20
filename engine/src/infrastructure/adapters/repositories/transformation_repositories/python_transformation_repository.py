@@ -9,10 +9,10 @@ from application.ports.repositories.transformation_repository import Transformat
 
 
 class PythonTransformationRepository(TransformationRepository):
-    """Funciones de transformación en ficheros Python: `<directory>/<fichero>.py`.
+    """Transformation functions in Python files: `<directory>/<file>.py`.
 
-    "simpsons.select_columns" es la función `select_columns` de `<directory>/simpsons.py`.
-    Las funciones que empiezan por "_" se consideran auxiliares y no son transformaciones.
+    "simpsons.select_columns" is the function `select_columns` of `<directory>/simpsons.py`. The functions
+    that start with "_" are helpers, not transformations.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -36,7 +36,7 @@ class PythonTransformationRepository(TransformationRepository):
 
 
 def _import(path: Path) -> ModuleType:
-    # Nombre propio para que un fichero del usuario (p. ej. json.py) no choque con otros módulos.
+    # A name of its own, so a file of the user (e.g. json.py) doesn't clash with other modules.
     spec = importlib.util.spec_from_file_location(f"hermes_transforms.{path.stem}", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -44,7 +44,7 @@ def _import(path: Path) -> ModuleType:
 
 
 def _functions(module: ModuleType) -> dict[str, Callable[..., Any]]:
-    """Las funciones públicas definidas en el propio módulo (no las importadas)."""
+    """The public functions defined in the module itself (not the imported ones)."""
     return {
         name: function
         for name, function in inspect.getmembers(module, inspect.isfunction)

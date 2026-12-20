@@ -5,9 +5,9 @@ from domain.location import Location
 
 
 class WriterFactory:
-    """Crea el Writer que corresponde a `location.system`, configurado con `location.options`.
+    """Creates the Writer of `location.system`, configured with `location.options`.
 
-    El diccionario {system: clase Writer} se le pasa al arrancar la aplicación.
+    The dictionary {system: what builds its Writer} is given when the application starts.
     """
 
     def __init__(self, writers: dict[str, Callable[..., Writer]]) -> None:

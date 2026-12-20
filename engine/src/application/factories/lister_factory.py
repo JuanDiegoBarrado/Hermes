@@ -5,7 +5,7 @@ from domain.location import Location
 
 
 class SingleLister(Lister):
-    """El de los sistemas que no listan (http, garmin...): la propia location, una vez, sin nombre."""
+    """That of the systems that don't list (http, garmin...): the location itself, once, with no name."""
 
     def __init__(self, location: Location) -> None:
         self._location = location
@@ -18,10 +18,10 @@ class SingleLister(Lister):
 
 
 class ListerFactory:
-    """Crea el Lister que corresponde a `location.system`, construido con la location. Para un
-    sistema sin Lister, SingleLister.
+    """Creates the Lister of `location.system`, built with the location. For a system without one,
+    SingleLister.
 
-    El diccionario {system: clase Lister} se le pasa al arrancar la aplicación.
+    The dictionary {system: what builds its Lister} is given when the application starts.
     """
 
     def __init__(self, listers: dict[str, Callable[[Location], Lister]]) -> None:

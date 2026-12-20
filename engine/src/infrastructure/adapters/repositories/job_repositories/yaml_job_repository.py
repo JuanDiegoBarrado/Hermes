@@ -17,36 +17,36 @@ _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 class YamlJobRepository(JobRepository):
-    """Jobs guardados como ficheros YAML: uno por job, `<directory>/<nombre>.yaml`.
+    """Jobs kept as YAML files: one per job, `<directory>/<name>.yaml`.
 
-    El nombre del job es el nombre del fichero. Formato:
+    The name of the job is that of the file. Format:
 
         origin:
           location:
-            system: http         # el resto de claves de location son sus opciones
+            system: http         # the other keys of location are its options
             url: https://...
           format: json
-        transforms:              # opcional; before y after también lo son
-          before:                # sobre los bytes leídos, antes del parser
+        transforms:              # optional; so are before and after
+          before:                # on the bytes read, before the parser
             - name: simpsons.extract_results
-          after:                 # sobre el DataFrame, antes del serializer
+          after:                 # on the DataFrame, before the serializer
             - name: simpsons.select_columns
-              options:           # argumentos de la función (opcional)
+              options:           # arguments of the function (optional)
                 columns: [name, age]
         destination:
           location:
-            system: filesystem
-            path: output/ventas.csv  # admite {name} y {timestamp} (ver RunJobService)
+            system: output
+            path: ventas.csv     # can have {name} and {timestamp} (see RunJobService)
           format: csv
-        schedule:                # opcional; cuándo se ejecuta en modo servidor
+        schedule:                # optional; when it runs in server mode
           cron: "0 6 * * *"
-          timezone: Europe/Madrid  # opcional; por defecto, la hora local
-        enabled: false           # opcional (por defecto, true); false: el modo servidor no lo sirve
+          timezone: Europe/Madrid  # optional; by default, the local time
+        enabled: false           # optional (by default, true); false: the server mode doesn't serve it
 
-    En cualquier texto del YAML, `${NOMBRE}` se sustituye al leer el job por esa variable de
-    entorno (p. ej. del .env), para que las credenciales no estén en el fichero del job. Si la
-    variable no está definida, el job no es válido. Como la sustitución se hace al leer, `save`
-    escribe los valores ya sustituidos: guardar un job leído dejaría sus secretos en el YAML.
+    In any text of the YAML, `${NAME}` is replaced when the job is read by that environment variable
+    (e.g. of the .env), so the credentials aren't in the file of the job. If the variable isn't defined,
+    the job isn't valid. As they are replaced when reading, `save` writes the values already replaced:
+    saving a job that was read would leave its secrets in the YAML.
     """
 
     def __init__(self, directory: Path) -> None:
@@ -90,8 +90,8 @@ class YamlJobRepository(JobRepository):
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         except yaml.YAMLError as exc:
-            raise InvalidJobError(f"Job no válido en {path}: {exc}") from exc
-        # Se mira antes de validar el resto, para saber si está desactivado aunque no sea válido
+            raise InvalidJobError(f"Not a valid job in {path}: {exc}") from exc
+        # Looked at before validating the rest, to know if it is disabled even if it isn't valid
         enabled = data.get("enabled", True) if isinstance(data, dict) else True
         try:
             data = _expand_variables(data)
@@ -106,11 +106,11 @@ class YamlJobRepository(JobRepository):
                 enabled=_enabled_from_value(enabled),
             )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
-            raise InvalidJobError(f"Job no válido en {path}: {exc!r}", enabled=enabled is not False) from exc
+            raise InvalidJobError(f"Not a valid job in {path}: {exc!r}", enabled=enabled is not False) from exc
 
 
 def _expand_variables(value: Any) -> Any:
-    """`value` con cada `${NOMBRE}` de sus textos sustituido por esa variable de entorno."""
+    """`value` with every `${NAME}` of its texts replaced by that environment variable."""
     if isinstance(value, str):
         return _VARIABLE.sub(_variable_value, value)
     if isinstance(value, dict):
@@ -124,7 +124,7 @@ def _variable_value(match: re.Match[str]) -> str:
     name = match.group(1)
     value = os.environ.get(name)
     if value is None:
-        raise ValueError(f"La variable de entorno '{name}' no está definida")
+        raise ValueError(f"The environment variable '{name}' isn't defined")
     return value
 
 
@@ -154,7 +154,7 @@ def _schedule_from_dict(data: dict[str, Any] | None) -> Schedule | None:
 
 def _enabled_from_value(value: Any) -> bool:
     if not isinstance(value, bool):
-        raise ValueError(f"'enabled' debe ser true o false, no {value!r}")
+        raise ValueError(f"'enabled' must be true or false, not {value!r}")
     return value
 
 

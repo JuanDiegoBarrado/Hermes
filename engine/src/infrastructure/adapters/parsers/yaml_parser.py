@@ -5,12 +5,12 @@ from application.ports.parser import Parser
 
 
 class YamlParser(Parser):
-    """Espera una lista de objetos:
+    """Expects a list of objects:
 
         - id: 1
-          nombre: a
+          name: a
         - id: 2
-          nombre: b
+          name: b
     """
 
     def parse(self, content: bytes) -> pd.DataFrame:

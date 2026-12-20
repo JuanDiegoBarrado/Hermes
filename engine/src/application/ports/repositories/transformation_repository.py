@@ -4,16 +4,16 @@ from typing import Any
 
 
 class TransformationRepository(ABC):
-    """Abstracción del almacenamiento de las funciones de transformación.
+    """Where the transformation functions are stored.
 
-    Una función se identifica por su nombre "<fichero>.<función>". Es de solo lectura:
-    las funciones las escribe el usuario, no Hermes.
+    A function is identified by its name "<file>.<function>". It is read-only: the functions are
+    written by the user, not by Hermes.
     """
 
     @abstractmethod
     def find(self, name: str) -> Callable[..., Any] | None:
-        """La función con ese nombre, o None si no existe."""
+        """The function with that name, or None if there isn't one."""
 
     @abstractmethod
     def find_all(self) -> dict[str, Callable[..., Any]]:
-        """Todas las funciones disponibles, por nombre."""
+        """Every function available, by name."""

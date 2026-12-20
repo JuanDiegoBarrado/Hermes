@@ -5,10 +5,10 @@ from typing import Any
 
 @dataclass(frozen=True)
 class Location:
-    """Dónde están (o dónde se escriben) los datos.
+    """Where the data is (or where it is written).
 
-    `system` es el tipo de sistema ("filesystem", "http", "s3"...) y `options` lo que ese
-    sistema necesita para localizarlos (una ruta, una URL, un bucket y una clave...).
+    `system` is the kind of system ("input", "http", "s3"...) and `options` what that system needs to
+    find it (a path, a URL, a bucket and a key...).
     """
 
     system: str

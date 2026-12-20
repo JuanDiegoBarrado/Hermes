@@ -5,7 +5,7 @@ from domain.location import Location
 
 @dataclass(frozen=True)
 class Origin:
-    """De dónde se leen los datos y en qué formato vienen ("csv", "json", "yaml"...)."""
+    """Where the data is read from and the format it comes in ("csv", "json", "yaml"...)."""
 
     location: Location
     format: str

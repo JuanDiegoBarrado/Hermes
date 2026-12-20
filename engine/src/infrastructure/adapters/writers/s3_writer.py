@@ -4,9 +4,9 @@ from application.ports.writer import Writer
 
 
 class S3Writer(Writer):
-    """Escribe un objeto en S3. Opciones: `bucket`, `key`.
+    """Writes an object to S3. Options: `bucket`, `key`.
 
-    Las credenciales las resuelve boto3 (variables de entorno, ~/.aws, rol...).
+    boto3 finds the credentials (environment variables, ~/.aws, a role...).
     """
 
     def __init__(self, bucket: str, key: str) -> None:

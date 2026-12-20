@@ -2,9 +2,9 @@ from abc import ABC, abstractmethod
 
 
 class Writer(ABC):
-    """Escribe bytes en un sistema de datos (sistema de ficheros, HTTP, S3...).
+    """Writes bytes to a data system (a file system, HTTP, S3...).
 
-    Cada implementación se construye con las opciones de su `Location` (una ruta, una URL...).
+    Each implementation is built with the options of its `Location` (a path, a URL...).
     """
 
     @abstractmethod

@@ -1,6 +1,6 @@
 FROM python:3.11-slim
 
-# Las zonas horarias del sistema, para que TZ (en el docker-compose.yaml) fije la hora local
+# The time zones of the system, so TZ (in docker-compose.yaml) sets the local time
 RUN apt-get update \
     && apt-get install -y --no-install-recommends tzdata \
     && rm -rf /var/lib/apt/lists/*

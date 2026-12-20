@@ -8,18 +8,18 @@ SHEET_COLUMN = "sheet"
 
 
 class XlsxParser(Parser):
-    """Lee todas las hojas de un Excel (.xlsx), con la primera fila de cada una como cabecera,
-    y las junta en un DataFrame. La columna `sheet` dice de qué hoja viene cada fila; las
-    columnas que una hoja no tiene quedan vacías en sus filas.
+    """Reads every sheet of an Excel (.xlsx), with the first row of each as its header, and puts them
+    together in a DataFrame. The column `sheet` says which one each row comes from; the columns a sheet
+    doesn't have are empty in its rows.
 
-    Las celdas con fórmula traen el último valor que guardó Excel.
+    Cells with a formula have the last value Excel saved.
     """
 
     def parse(self, content: bytes) -> pd.DataFrame:
         sheets = pd.read_excel(io.BytesIO(content), sheet_name=None, engine="openpyxl")
         for name, sheet in sheets.items():
             if SHEET_COLUMN in sheet.columns:
-                raise ValueError(f"La hoja '{name}' ya tiene una columna '{SHEET_COLUMN}'")
+                raise ValueError(f"The sheet '{name}' already has a column '{SHEET_COLUMN}'")
         return pd.concat(
             [sheet.assign(**{SHEET_COLUMN: name}) for name, sheet in sheets.items()], ignore_index=True
         )

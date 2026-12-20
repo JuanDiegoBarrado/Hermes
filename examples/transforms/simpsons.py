@@ -2,5 +2,5 @@ import pandas as pd
 
 
 def select_columns(data: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
-    """Se queda solo con esas columnas, en ese orden."""
+    """Keeps only those columns, in that order."""
     return data[columns]

@@ -10,26 +10,25 @@ DONE_FOLDER = "done"
 
 
 class FilesystemLister(Lister):
-    """Lister de un sistema de ficheros (local, S3...). La location lleva `path` o `pattern`,
-    una de las dos:
+    """Lister of a file system (local, S3...). The location has `path` or `pattern`, one of the two:
 
-    - `path`: ese fichero. Se lee siempre y no se mueve.
-    - `pattern`: los ficheros de una carpeta cuyo nombre encaje con él (`*`, `?`, `[...]`), p. ej.
-      `input/gimnasio/*.xlsx`, por orden de nombre. Los comodines solo valen en el nombre, no en
-      la carpeta, y no se miran subcarpetas. La carpeta es la landing zone del job: cada fichero
-      procesado se mueve a su subcarpeta `done/`, como `<nombre>_<YYYYMMDDHHMMSS><extensión>`
-      (UTC), así que en cada ejecución solo quedan los pendientes.
+    - `path`: that file. It is read every time and not moved.
+    - `pattern`: the files of a folder whose name matches it (`*`, `?`, `[...]`), e.g.
+      `gimnasio/*.xlsx`, in order of name. The wildcards only work in the name, not in the folder, and
+      subfolders aren't looked into. The folder is the landing zone of the job: each file processed is
+      moved to its subfolder `done/`, as `<name>_<YYYYMMDDHHMMSS><extension>` (UTC), so each run only
+      finds what is pending.
 
-    Cada Item es la location con `path` en lugar de `pattern` (el resto de opciones se
-    conservan), y su nombre es el del fichero, con extensión. Las rutas usan `/`. Cada sistema
-    implementa listar y mover; lo demás es común.
+    Each Item is the location with `path` instead of `pattern` (the other options are kept), and its
+    name is that of the file, with its extension. Paths use `/`. Each system implements listing and
+    moving; the rest is common.
     """
 
     def __init__(self, location: Location) -> None:
         options = dict(location.options)
         pattern = options.pop("pattern", None)
         if ("path" in options) == (pattern is not None):
-            raise ValueError(f"La location '{location.system}' necesita 'path' o 'pattern', uno de los dos")
+            raise ValueError(f"The location '{location.system}' needs 'path' or 'pattern', one of the two")
         self._system = location.system
         self._options = options
         self._pattern = None if pattern is None else PurePosixPath(pattern)
@@ -54,9 +53,8 @@ class FilesystemLister(Lister):
 
     @abstractmethod
     def _list(self, folder: str) -> list[str]:
-        """Los nombres de los ficheros que hay directamente en `folder` (sin subcarpetas). Si no
-        existe, ninguno."""
+        """The names of the files directly in `folder` (not in its subfolders). None if it doesn't exist."""
 
     @abstractmethod
     def _move(self, path: str, target: str) -> None:
-        """Mueve el fichero `path` a `target`, creando su carpeta si hace falta."""
+        """Moves the file `path` to `target`, creating its folder if needed."""

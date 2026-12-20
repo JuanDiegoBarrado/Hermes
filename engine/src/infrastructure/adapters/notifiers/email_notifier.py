@@ -7,8 +7,8 @@ from application.ports.notifier import Notifier
 
 
 class EmailNotifier(Notifier):
-    """Avisa por correo a `to` a través de un servidor SMTP, como `user`, que es también el
-    remitente. El puerto 465 usa TLS implícito; cualquier otro, STARTTLS (lo habitual es el 587).
+    """Sends an e-mail to `to` through an SMTP server, as `user`, who is also the sender. Port 465 uses
+    implicit TLS; any other, STARTTLS (587 is the usual one).
     """
 
     def __init__(self, host: str, port: int, user: str, password: str, to: str) -> None:
@@ -22,8 +22,8 @@ class EmailNotifier(Notifier):
         message = EmailMessage()
         message["From"] = self._user
         message["To"] = self._to
-        message["Subject"] = f"Hermes: falló el job {job}"
-        message.set_content(f"Falló el job {job} (disparo previsto para {scheduled}).\n\nError:\n{error}")
+        message["Subject"] = f"Hermes: the job {job} failed"
+        message.set_content(f"The job {job} failed (it was due at {scheduled}).\n\nError:\n{error}")
         self._send(message)
 
     def _send(self, message: EmailMessage) -> None:

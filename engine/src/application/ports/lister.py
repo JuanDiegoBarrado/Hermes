@@ -6,19 +6,18 @@ from domain.location import Location
 
 @dataclass(frozen=True)
 class Item:
-    """Una de las cosas que hay que leer del origen de un job: la location concreta que lee su
-    Reader y su nombre, si lo tiene (el de un fichero, con extensión), con el que sale en los
-    logs y en los errores."""
+    """One of the things to read from the origin of a job: the exact location its Reader reads and its
+    name, if it has one (that of a file, with its extension), which the logs and errors show."""
 
     location: Location
     name: str | None = None
 
 
 class Lister(ABC):
-    """Dice qué hay que leer de la location del origen de un job, y marca lo ya procesado.
+    """Says what there is to read in the location of a job's origin, and marks what is already processed.
 
-    Cada implementación se construye con esa location. El job lee cada Item con el Reader de su
-    sistema, y llama a done() en cuanto se escribe su salida.
+    Each implementation is built with that location. The job reads each Item with the Reader of its
+    system, and calls done() as soon as its output is written.
     """
 
     @abstractmethod

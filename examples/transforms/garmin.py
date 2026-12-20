@@ -85,9 +85,9 @@ DAILY_SUMMARY_INT_COLUMNS = [
 
 
 def activities(data: pd.DataFrame, activity_types: list[str] | None = None) -> pd.DataFrame:
-    """Actividades de Garmin (reader garmin, dataset activities): una fila por actividad,
-    con el agregado de la sesión. `activity_types` son los typeKey que se quedan
-    (running, cycling, strength_training...); por defecto, todos."""
+    """Activities of Garmin (reader garmin, dataset activities): one row per activity, with the totals of
+    the session. `activity_types` are the typeKey to keep (running, cycling, strength_training...); by
+    default, all of them."""
     wanted = {t.lower() for t in activity_types or []}
     rows = [
         _activity_row(a)
@@ -99,10 +99,10 @@ def activities(data: pd.DataFrame, activity_types: list[str] | None = None) -> p
 
 
 def daily_summary(data: pd.DataFrame) -> pd.DataFrame:
-    """Resumen diario de salud de Garmin (reader garmin, dataset daily_summary): una fila por día.
+    """Daily health summary of Garmin (reader garmin, dataset daily_summary): one row per day.
 
-    Para el día D, el sueño, la VFC y el training readiness son los de la noche que termina la
-    mañana de D (lo mismo que muestra la app de Garmin para ese día).
+    For the day D, the sleep, the HRV and the training readiness are those of the night that ends in the
+    morning of D (what the Garmin app shows for that day).
     """
     return _frame([_daily_row(d) for d in _records(data)], DAILY_SUMMARY_COLUMNS, DAILY_SUMMARY_INT_COLUMNS)
 
@@ -162,8 +162,8 @@ def _daily_row(d: dict[str, Any]) -> dict[str, Any]:
         "total_kcal": _int(summary.get("totalKilocalories")),
         "sleep_hours": _scale(sleep_seconds, 1 / 3600, 2),
         "sleep_score": _int(((sleep.get("sleepScores") or {}).get("overall") or {}).get("value")),
-        "stress_avg": _non_negative(_int(summary.get("averageStressLevel"))),  # -1/-2 = sin datos
-        "weight_kg": _scale(weigh_in.get("weight"), 1 / 1000, 2),  # Garmin da gramos
+        "stress_avg": _non_negative(_int(summary.get("averageStressLevel"))),  # -1/-2 = no data
+        "weight_kg": _scale(weigh_in.get("weight"), 1 / 1000, 2),  # Garmin gives grams
         "body_fat_pct": _scale(weigh_in.get("bodyFat"), 1, 1),
         "training_readiness": _int(readiness.get("score")),
         "training_readiness_level": readiness.get("level"),
@@ -175,7 +175,7 @@ def _daily_row(d: dict[str, Any]) -> dict[str, Any]:
 
 
 def _morning_readiness(data: Any) -> dict[str, Any]:
-    """El valor del informe de la mañana; si no está marcado, el primero del día."""
+    """The value of the morning report; if none is marked as such, the first of the day."""
     entries = [data] if isinstance(data, dict) else list(data or [])
     entries = [e for e in entries if isinstance(e, dict)]
     if not entries:
@@ -194,13 +194,13 @@ def _latest_weigh_in(data: Any) -> dict[str, Any]:
 
 
 def _records(data: pd.DataFrame) -> list[dict[str, Any]]:
-    """Las filas como diccionarios, con los huecos (NaN) que mete pandas como None."""
+    """The rows as dictionaries, with the gaps (NaN) pandas puts in as None."""
     return data.astype(object).where(data.notna(), None).to_dict(orient="records")
 
 
 def _frame(rows: list[dict[str, Any]], columns: list[str], int_columns: list[str]) -> pd.DataFrame:
-    """Columnas fijas (la cabecera sale aunque no haya filas) y enteros que admiten vacíos,
-    para que un entero con algún hueco no se escriba como 2472.0."""
+    """Fixed columns (the header is there even with no rows) and integers that can be empty, so one with
+    a gap isn't written as 2472.0."""
     return pd.DataFrame(rows, columns=columns).astype({c: "Int64" for c in int_columns})
 
 
@@ -217,7 +217,7 @@ def _non_negative(value: int | None) -> int | None:
 
 
 def _pace(speed_m_s: float | None) -> str | None:
-    """m/s -> 'M:SS' por km."""
+    """m/s -> 'M:SS' per km."""
     if not speed_m_s:
         return None
     minutes, seconds = divmod(int(round(1000 / speed_m_s)), 60)

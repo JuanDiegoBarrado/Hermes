@@ -4,9 +4,9 @@ from application.ports.reader import Reader
 
 
 class S3Reader(Reader):
-    """Lee un objeto de S3. Opciones: `bucket`, `key`.
+    """Reads an object of S3. Options: `bucket`, `key`.
 
-    Las credenciales las resuelve boto3 (variables de entorno, ~/.aws, rol...).
+    boto3 finds the credentials (environment variables, ~/.aws, a role...).
     """
 
     def __init__(self, bucket: str, key: str) -> None:

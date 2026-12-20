@@ -18,22 +18,22 @@ class _Planned:
 
 
 class RunDueJobsService:
-    """Caso de uso: una pasada del modo servidor. Ejecuta los jobs con schedule a los que les toca.
+    """Use case: one pass of the server mode. Runs the jobs with a schedule that are due.
 
-    Sirve los jobs que se le piden por nombre o, si no se le pide ninguno, todos los que tienen
-    `enabled`. Un job desactivado que no se puede leer (una variable de entorno que falta...) se
-    ignora con un warning; uno activado (o pedido por su nombre) hace fallar la pasada.
+    It serves the jobs asked for by name or, if none is, every one that is `enabled`. A disabled job that
+    can't be read (an environment variable is missing...) is ignored with a warning; one that is enabled
+    (or asked for by its name) makes the pass fail.
 
-    Guarda en memoria el próximo disparo de cada job. Se calcula la primera vez que se ve el
-    job (al arrancar, o cuando se añade o le cambia el schedule), así que los jobs se releen
-    en cada pasada y los cambios en sus YAML se aplican sin reiniciar.
+    It keeps in memory the next run of each job. It is worked out the first time the job is seen (on
+    start, or when it is added or its schedule changes), so the jobs are read again on every pass and the
+    changes in their YAML apply without restarting.
 
-    Si cuando se revisa un job han pasado varios disparos (el equipo estuvo suspendido, o un
-    job tardó más que su intervalo), se ejecuta solo el último y los anteriores se registran
-    como perdidos. Si el que se ejecuta lleva más de `late_after` de retraso, también se avisa.
-    Lo que ocurre con el servidor parado no se sabe ni se registra.
+    If several runs have gone by when a job is looked at (the machine was asleep, or a job took longer
+    than its interval), only the last one runs and the earlier ones are logged as missed. If the one that
+    runs is more than `late_after` late, that is logged too. What happens while the server is stopped is
+    neither known nor logged.
 
-    Si se le pasa un `notifier`, se le avisa de cada job que falla.
+    If there is a `notifier`, it is told of every job that fails.
     """
 
     def __init__(
@@ -46,9 +46,9 @@ class RunDueJobsService:
         self._planned: dict[str, _Planned] = {}
 
     def execute(self, now: datetime, names: list[str] | None = None) -> datetime | None:
-        """Ejecuta, uno tras otro, los jobs pendientes en `now` (con zona horaria): los de
-        `names`, aunque no tengan `enabled`, o si es None los que lo tienen. Devuelve el próximo
-        disparo de todos ellos, o None si no hay ninguno con schedule."""
+        """Runs, one after another, the jobs due at `now` (with a time zone): those in `names`, even if they
+        aren't enabled, or if it is None the ones that are. Returns the next run of all of them, or None if
+        none has a schedule."""
         self._refresh(now, names)
         due = sorted((p.next_run, name) for name, p in self._planned.items() if p.next_run <= now)
         for _, name in due:
@@ -56,7 +56,7 @@ class RunDueJobsService:
         return min((p.next_run for p in self._planned.values()), default=None)
 
     def _refresh(self, now: datetime, names: list[str] | None) -> None:
-        """Sincroniza la planificación con los jobs que hay ahora."""
+        """Brings the plan up to date with the jobs there are now."""
         schedules = {}
         for name in self._jobs.find_names() if names is None else names:
             try:
@@ -64,20 +64,20 @@ class RunDueJobsService:
             except InvalidJobError as exc:
                 if names is not None or exc.enabled:
                     raise
-                logger.warning("Se ignora el job desactivado '%s', que no se puede leer: %s", name, exc)
+                logger.warning("Ignoring the disabled job '%s', which can't be read: %s", name, exc)
                 continue
             if job is None:
-                logger.warning("No existe el job '%s'", name)
+                logger.warning("There is no job '%s'", name)
             elif job.schedule is not None and (names is not None or job.enabled):
                 schedules[name] = job.schedule
         for name in self._planned.keys() - schedules.keys():
             del self._planned[name]
-            logger.info("'%s' deja de planificarse (ya no tiene schedule o está desactivado)", name)
+            logger.info("'%s' is no longer planned (it has no schedule or is disabled)", name)
         for name, schedule in schedules.items():
             planned = self._planned.get(name)
             if planned is None or planned.schedule != schedule:
                 self._planned[name] = _Planned(schedule, schedule.next_run(now))
-                logger.info("'%s' planificado con '%s': próximo disparo %s", name, schedule.cron, self._planned[name].next_run)
+                logger.info("'%s' planned with '%s': next run %s", name, schedule.cron, self._planned[name].next_run)
 
     def _run(self, name: str, now: datetime) -> None:
         planned = self._planned[name]
@@ -91,29 +91,29 @@ class RunDueJobsService:
         *missed, scheduled = fires
         if missed:
             logger.warning(
-                "'%s': %d disparo(s) perdido(s), previstos entre %s y %s", name, len(missed), missed[0], missed[-1]
+                "'%s': %d run(s) missed, due between %s and %s", name, len(missed), missed[0], missed[-1]
             )
         delay = now - scheduled
         if delay > self._late_after:
             logger.warning(
-                "'%s' se ejecuta con %s de retraso (disparo previsto para %s)",
+                "'%s' runs %s late (it was due at %s)",
                 name,
                 timedelta(seconds=int(delay.total_seconds())),
                 scheduled,
             )
-        logger.info("Ejecutando '%s' (disparo previsto para %s)", name, scheduled)
+        logger.info("Running '%s' (due at %s)", name, scheduled)
         try:
             self._run_job.execute(name)
-        except Exception:  # un job roto no para el servidor
-            logger.exception("Falló el job '%s'", name)
+        except Exception:  # a broken job doesn't stop the server
+            logger.exception("Job '%s' failed", name)
             self._notify_failure(name, scheduled, traceback.format_exc())
         else:
-            logger.info("Job '%s' ejecutado. Próximo disparo: %s", name, planned.next_run)
+            logger.info("Job '%s' done. Next run: %s", name, planned.next_run)
 
     def _notify_failure(self, name: str, scheduled: datetime, error: str) -> None:
         if self._notifier is None:
             return
         try:
             self._notifier.notify_failure(name, scheduled, error)
-        except Exception:  # si el aviso falla, el servidor sigue
-            logger.exception("No se pudo avisar del fallo del job '%s'", name)
+        except Exception:  # if telling it fails, the server goes on
+            logger.exception("Could not tell that the job '%s' failed", name)

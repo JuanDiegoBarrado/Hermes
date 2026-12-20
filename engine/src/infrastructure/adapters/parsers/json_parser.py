@@ -6,7 +6,7 @@ from application.ports.parser import Parser
 
 
 class JsonParser(Parser):
-    """Espera una lista de objetos `[{"id": 1, ...}, ...]` o un objeto suelto, que es una fila."""
+    """Expects a list of objects `[{"id": 1, ...}, ...]` or a single object, which is one row."""
 
     def parse(self, content: bytes) -> pd.DataFrame:
         records = json.loads(content)

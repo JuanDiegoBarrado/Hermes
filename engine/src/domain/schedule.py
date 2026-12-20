@@ -7,11 +7,11 @@ from croniter import croniter
 
 @dataclass(frozen=True)
 class Schedule:
-    """Cuándo se ejecuta un job en modo servidor.
+    """When a job runs in server mode.
 
-    `cron` es una expresión cron de 5 campos (minuto hora día-del-mes mes día-de-la-semana),
-    p. ej. "0 6 * * *" = todos los días a las 06:00. `timezone` es la zona horaria IANA en la
-    que se interpreta (p. ej. "Europe/Madrid"); si no se indica, la hora local del sistema.
+    `cron` is a cron expression of 5 fields (minute hour day-of-month month day-of-week), e.g.
+    "0 6 * * *" = every day at 06:00. `timezone` is the IANA time zone it is read in (e.g.
+    "Europe/Madrid"); without it, the local time of the system.
     """
 
     cron: str
@@ -19,14 +19,14 @@ class Schedule:
 
     def __post_init__(self) -> None:
         if not croniter.is_valid(self.cron):
-            raise ValueError(f"Expresión cron no válida: '{self.cron}'")
+            raise ValueError(f"Not a valid cron expression: '{self.cron}'")
         if self.timezone is not None:
-            ZoneInfo(self.timezone)  # lanza si la zona no existe
+            ZoneInfo(self.timezone)  # raises if the zone doesn't exist
 
     def next_run(self, after: datetime) -> datetime:
-        """El primer disparo estrictamente posterior a `after`, con su zona horaria."""
+        """The first run strictly after `after`, with its time zone."""
         if self.timezone is not None:
             return croniter(self.cron, after.astimezone(ZoneInfo(self.timezone))).get_next(datetime)
-        # Hora local: se calcula en hora de reloj y se localiza después, para respetar el cambio de hora.
+        # Local time: worked out as clock time and localized afterwards, to follow daylight saving time.
         local = after.astimezone().replace(tzinfo=None)
         return croniter(self.cron, local).get_next(datetime).astimezone()

@@ -8,12 +8,12 @@ from domain.transformation import Transformation
 
 @dataclass(frozen=True)
 class Job:
-    """Una extracción: leer de un origen y escribir en un destino.
+    """An extraction: read from an origin and write to a destination.
 
-    `before` se aplica, en orden, a los bytes leídos (antes del parser) y `after` al
-    DataFrame (antes del serializer). `schedule` es cuándo se ejecuta en modo servidor;
-    sin él, el job solo se ejecuta cuando se pide. Un job con `enabled` a False no se sirve
-    en modo servidor (salvo que se pida por su nombre), pero se puede ejecutar a mano.
+    `before` is applied, in order, to the bytes read (before the parser) and `after` to the
+    DataFrame (before the serializer). `schedule` is when it runs in server mode; without it, the
+    job only runs when asked. A job with `enabled` False isn't served in server mode (unless it is
+    asked for by its name), but it can be run by hand.
     """
 
     name: str

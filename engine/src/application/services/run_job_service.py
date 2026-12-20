@@ -21,22 +21,23 @@ logger = logging.getLogger(__name__)
 
 
 class ItemsFailedError(Exception):
-    """Fallaron algunos de los Items de un job que lee varios; los demás se procesaron."""
+    """Some of the Items of a job that reads several failed; the others were processed."""
 
 
 class RunJobService:
-    """Caso de uso: ejecutar un job.
+    """Use case: run a job.
 
-    Origen -> bytes -> [before] -> DataFrame -> [after] -> bytes -> destino.
+    Origin -> bytes -> [before] -> DataFrame -> [after] -> bytes -> destination.
 
-    El Lister del sistema del origen dice qué se lee: ese recorrido se hace una vez por cada
-    Item (en un sistema que no lista, uno: la propia location), y cada Item se marca como
-    procesado en cuanto se escribe su salida. Si falla uno, los demás siguen y al final se lanza
-    ItemsFailedError con el error de cada uno; si solo había uno, se lanza su propio error.
+    The Lister of the origin's system says what is read: that path is followed once per Item (in a
+    system that doesn't list, one: the location itself), and each Item is marked as processed as soon as
+    its output is written. If one fails, the others go on and ItemsFailedError is raised at the end with
+    the error of each; if there was only one, its own error is raised.
 
-    En los textos de las opciones de la location del destino se sustituye, en cada escritura:
-    - `{name}`: el nombre del Item sin extensión (el del fichero de origen). Solo si lo tiene.
-    - `{timestamp}`: el momento de la escritura, como YYYYMMDDHHMMSS (UTC).
+    In the texts of the options of the destination's location, every time it is written:
+    - `{name}` is replaced by the name of the Item without its extension (that of the file read). Only
+      if it has one.
+    - `{timestamp}` is replaced by the moment it is written, as YYYYMMDDHHMMSS (UTC).
     """
 
     def __init__(
@@ -58,11 +59,11 @@ class RunJobService:
         self._writers = writers
 
     def execute(self, job_name: str) -> None:
-        """Ejecuta el job con ese nombre. Lanza LookupError si no existe el job o alguna
-        de sus transformaciones; esto último se comprueba antes de leer el origen."""
+        """Runs the job with that name. Raises LookupError if the job or one of its transformations doesn't
+        exist; the latter is checked before reading the origin."""
         job = self._jobs.find(job_name)
         if job is None:
-            raise LookupError(f"No existe el job '{job_name}'")
+            raise LookupError(f"There is no job '{job_name}'")
 
         before = [self._resolve(t) for t in job.before]
         after = [self._resolve(t) for t in job.after]
@@ -70,7 +71,7 @@ class RunJobService:
         lister = self._listers.create(job.origin.location)
         items = lister.items()
         if not items:
-            logger.info("Job '%s': no hay nada pendiente", job.name)
+            logger.info("Job '%s': nothing pending", job.name)
         failures = []
         for item in items:
             try:
@@ -80,16 +81,16 @@ class RunJobService:
             except Exception:
                 if len(items) == 1:
                     raise
-                logger.exception("Job '%s': falló '%s'", job.name, item.name)
+                logger.exception("Job '%s': '%s' failed", job.name, item.name)
                 failures.append((item.name, traceback.format_exc()))
             else:
                 if item.name is not None:
-                    logger.info("Job '%s': '%s' procesado", job.name, item.name)
+                    logger.info("Job '%s': '%s' processed", job.name, item.name)
         if failures:
             names = ", ".join(f"'{name}'" for name, _ in failures)
             details = "\n".join(f"--- {name}\n{error}" for name, error in failures)
             raise ItemsFailedError(
-                f"Job '{job.name}': fallaron {len(failures)} de {len(items)} ({names})\n\n{details}"
+                f"Job '{job.name}': {len(failures)} of {len(items)} failed ({names})\n\n{details}"
             )
 
     def _run(
@@ -100,7 +101,7 @@ class RunJobService:
         after: list[Callable[[Any], Any]],
         name: str | None,
     ) -> None:
-        """Lo que va desde los bytes leídos hasta el destino. `name` es el del Item, si lo tiene."""
+        """From the bytes read to the destination. `name` is that of the Item, if it has one."""
         for transform in before:
             raw = transform(raw)
         data = self._parsers.create(job.origin.format).parse(raw)
@@ -111,22 +112,22 @@ class RunJobService:
         self._writers.create(_destination(job.destination.location, name)).write(content)
 
     def _resolve(self, transformation: Transformation) -> Callable[[Any], Any]:
-        """La función de la transformación con sus argumentos ya puestos."""
+        """The function of the transformation, with its arguments already given."""
         function = self._transformations.find(transformation.name)
         if function is None:
-            raise LookupError(f"No existe la transformación '{transformation.name}'")
+            raise LookupError(f"There is no transformation '{transformation.name}'")
         return partial(function, **transformation.options)
 
 
 def _destination(location: Location, name: str | None) -> Location:
-    """`location` con `{name}` y `{timestamp}` sustituidos en los textos de sus opciones."""
+    """`location` with `{name}` and `{timestamp}` replaced in the texts of its options."""
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S")
 
     def fill(value: Any) -> Any:
         if isinstance(value, str):
             if "{name}" in value:
                 if name is None:
-                    raise ValueError("'{name}' solo vale si lo que se lee tiene nombre (p. ej. un fichero)")
+                    raise ValueError("'{name}' only works if what is read has a name (e.g. a file)")
                 value = value.replace("{name}", PurePosixPath(name).stem)
             return value.replace("{timestamp}", timestamp)
         if isinstance(value, dict):

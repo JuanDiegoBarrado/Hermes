@@ -1,25 +1,24 @@
-"""Punto de arranque de Hermes: monta las piezas concretas y lanza la línea de comandos.
+"""Where Hermes starts: puts the pieces together and launches the command line.
 
     python engine/src/main.py run <job>
     python engine/src/main.py serve [job ...]
 
-Todo lo del usuario está en el workspace: los jobs en jobs/, las transformaciones en transforms/ y
-los datos en data/.
+Everything of the user is in the workspace: the jobs in jobs/, the transformations in transforms/ and the
+data in data/.
 
-Configuración en el .env de la raíz de Hermes (una variable de entorno ya definida manda):
-    WORKSPACE_DIR           la carpeta del workspace, absoluta o relativa a la raíz de Hermes (por
-                            defecto: workspace)
-    HERMES_WAKEUP_SECONDS   en modo servidor, cada cuánto se despierta como mucho (por defecto: 900)
+Settings, in the .env in the folder of Hermes (a variable already set in the environment wins):
+    WORKSPACE_DIR           the folder of the workspace, absolute or relative to that of Hermes (by
+                            default: workspace)
+    HERMES_WAKEUP_SECONDS   in server mode, how often it wakes up at least (by default: 900)
 
-    Correo de aviso cuando falla un job en modo servidor. Si falta alguna (salvo SMTP_PORT),
-    no se envía ningún correo:
-    ALERT_EMAIL             a quién se avisa
-    SMTP_HOST               servidor SMTP por el que se envía, como SMTP_USER, que es también el remitente
-    SMTP_PORT               465 usa TLS, cualquier otro STARTTLS (por defecto: 587)
+    The e-mail sent when a job fails in server mode. If any is missing (but SMTP_PORT), none is sent:
+    ALERT_EMAIL             who gets it
+    SMTP_HOST               SMTP server it is sent through, as SMTP_USER, who is also the sender
+    SMTP_PORT               465 uses TLS, any other STARTTLS (by default: 587)
     SMTP_USER
-    SMTP_PASSWORD           en Gmail: smtp.gmail.com, 587 y una contraseña de aplicación (no la de la cuenta)
+    SMTP_PASSWORD           in Gmail: smtp.gmail.com, 587 and an app password (not the account's)
 
-    Las que usen los jobs con ${NOMBRE} (ver YamlJobRepository).
+    Those the jobs use with ${NAME} (see YamlJobRepository).
 """
 
 import logging
@@ -60,10 +59,10 @@ from infrastructure.adapters.writers.http_writer import HttpWriter
 from infrastructure.adapters.writers.s3_writer import S3Writer
 from infrastructure.cli.app import main
 
-# La carpeta de Hermes, con el .env y, por defecto, el workspace. En la imagen de Docker es /
+# The folder of Hermes, with the .env and, by default, the workspace. In the Docker image it is /
 ROOT = Path(__file__).resolve().parents[2]
 
-# Lo que necesita el correo de aviso. SMTP_PORT es opcional (587 por defecto)
+# What the e-mail needs. SMTP_PORT is optional (587 by default)
 EMAIL_VARIABLES = ("ALERT_EMAIL", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
 
 
@@ -82,16 +81,16 @@ def wakeup_seconds() -> float:
     except ValueError:
         seconds = 0
     if seconds <= 0:
-        raise ValueError(f"HERMES_WAKEUP_SECONDS debe ser un número de segundos mayor que 0, no '{value}'")
+        raise ValueError(f"HERMES_WAKEUP_SECONDS must be a number of seconds greater than 0, not '{value}'")
     return seconds
 
 
 def build_notifier() -> EmailNotifier | None:
-    """El que avisa por correo, o None si no están todas las EMAIL_VARIABLES."""
+    """The one that sends e-mails, or None if any of the EMAIL_VARIABLES is missing."""
     missing = [name for name in EMAIL_VARIABLES if not os.getenv(name)]
     if missing:
         if len(missing) < len(EMAIL_VARIABLES):
-            logging.getLogger(__name__).warning("Correos de aviso desactivados: faltan %s", missing)
+            logging.getLogger(__name__).warning("No failure e-mails will be sent: missing %s", missing)
         return None
     return EmailNotifier(
         host=os.environ["SMTP_HOST"],
@@ -143,7 +142,7 @@ if __name__ == "__main__":
     workspace = workspace_dir()
     jobs = YamlJobRepository(workspace / "jobs")
     run_job = build_run_job_service(jobs, workspace)
-    # Retraso a partir del cual se avisa: el bucle despierta a la hora de cada disparo, así que
-    # pasarse de su tope de espera solo ocurre si el equipo estuvo suspendido o muy ocupado.
+    # How late a run has to be to be logged: the loop wakes up at the time of each run, so going over the
+    # longest it waits only happens if the machine was asleep or very busy.
     run_due_jobs = RunDueJobsService(jobs, run_job, late_after=timedelta(seconds=wakeup), notifier=build_notifier())
     sys.exit(main(sys.argv[1:], run_job, run_due_jobs, wakeup))

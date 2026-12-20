@@ -2,9 +2,9 @@ from application.ports.parser import Parser
 
 
 class ParserFactory:
-    """Crea el Parser que corresponde a un formato ("csv", "json", "yaml"...).
+    """Creates the Parser of a format ("csv", "json", "yaml"...).
 
-    El diccionario {formato: clase Parser} se le pasa al arrancar la aplicación.
+    The dictionary {format: its Parser class} is given when the application starts.
     """
 
     def __init__(self, parsers: dict[str, type[Parser]]) -> None:

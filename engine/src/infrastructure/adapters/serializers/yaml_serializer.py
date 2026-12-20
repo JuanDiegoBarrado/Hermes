@@ -5,7 +5,7 @@ from application.ports.serializer import Serializer
 
 
 class YamlSerializer(Serializer):
-    """Escribe una lista de objetos, uno por fila. Los valores vacíos se escriben como null."""
+    """Writes a list of objects, one per row. Empty values are written as null."""
 
     def serialize(self, data: pd.DataFrame) -> bytes:
         records = data.astype(object).where(data.notna(), None).to_dict(orient="records")

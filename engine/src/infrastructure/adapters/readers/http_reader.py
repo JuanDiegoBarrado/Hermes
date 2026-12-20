@@ -4,7 +4,7 @@ from application.ports.reader import Reader
 
 
 class HttpReader(Reader):
-    """Lee el cuerpo de la respuesta a un GET. Opciones: `url`, `headers` (opcional)."""
+    """Reads the body of the answer to a GET. Options: `url`, `headers` (optional)."""
 
     def __init__(self, url: str, headers: dict[str, str] | None = None) -> None:
         self._url = url

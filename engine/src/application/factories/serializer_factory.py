@@ -2,9 +2,9 @@ from application.ports.serializer import Serializer
 
 
 class SerializerFactory:
-    """Crea el Serializer que corresponde a un formato ("csv", "json", "yaml"...).
+    """Creates the Serializer of a format ("csv", "json", "yaml"...).
 
-    El diccionario {formato: clase Serializer} se le pasa al arrancar la aplicación.
+    The dictionary {format: its Serializer class} is given when the application starts.
     """
 
     def __init__(self, serializers: dict[str, type[Serializer]]) -> None:

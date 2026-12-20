@@ -5,10 +5,10 @@ from typing import Any
 
 @dataclass(frozen=True)
 class Transformation:
-    """Referencia a una transformación que aplica un job.
+    """A reference to a transformation that a job applies.
 
-    `name` sigue la convención "<fichero>.<función>" (p. ej. "simpsons.select_columns") y
-    `options` son los argumentos con los que se llama a esa función.
+    `name` follows the convention "<file>.<function>" (e.g. "simpsons.select_columns") and `options`
+    are the arguments that function is called with.
     """
 
     name: str

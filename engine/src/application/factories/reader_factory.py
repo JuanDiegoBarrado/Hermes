@@ -5,9 +5,9 @@ from domain.location import Location
 
 
 class ReaderFactory:
-    """Crea el Reader que corresponde a `location.system`, configurado con `location.options`.
+    """Creates the Reader of `location.system`, configured with `location.options`.
 
-    El diccionario {system: clase Reader} se le pasa al arrancar la aplicación.
+    The dictionary {system: what builds its Reader} is given when the application starts.
     """
 
     def __init__(self, readers: dict[str, Callable[..., Reader]]) -> None:

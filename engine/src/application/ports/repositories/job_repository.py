@@ -4,8 +4,8 @@ from domain.job import Job
 
 
 class InvalidJobError(ValueError):
-    """Un job almacenado que no se puede leer. `enabled` dice si está activado: True si lo está
-    o si no se puede saber."""
+    """A stored job that can't be read. `enabled` says whether it is enabled: True if it is or if there
+    is no way to know."""
 
     def __init__(self, message: str, enabled: bool = True) -> None:
         super().__init__(message)
@@ -13,24 +13,24 @@ class InvalidJobError(ValueError):
 
 
 class JobRepository(ABC):
-    """Abstracción del almacenamiento de los jobs. Un job se identifica por su nombre."""
+    """Where the jobs are stored. A job is identified by its name."""
 
     @abstractmethod
     def find(self, name: str) -> Job | None:
-        """El job con ese nombre, o None si no existe. Lanza InvalidJobError si no se puede leer."""
+        """The job with that name, or None if there isn't one. Raises InvalidJobError if it can't be read."""
 
     @abstractmethod
     def find_names(self) -> list[str]:
-        """Los nombres de todos los jobs almacenados, sin leerlos (aunque alguno no sea válido)."""
+        """The names of every stored job, without reading them (even if one isn't valid)."""
 
     @abstractmethod
     def find_all(self) -> list[Job]:
-        """Todos los jobs almacenados."""
+        """Every stored job."""
 
     @abstractmethod
     def save(self, job: Job) -> None:
-        """Crea el job o, si ya existe uno con ese nombre, lo sustituye."""
+        """Creates the job, or replaces the one with that name."""
 
     @abstractmethod
     def delete(self, name: str) -> None:
-        """Elimina el job con ese nombre. Si no existe, no hace nada."""
+        """Deletes the job with that name. If there isn't one, it does nothing."""
