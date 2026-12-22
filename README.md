@@ -202,7 +202,8 @@ anything.
 
 ### Landing zones
 
-With `path`, an `input` or `filesystem` origin reads that file on every run and leaves it where it is. With **`pattern`**, it
+With `path`, an `input` or `filesystem` origin reads that file on every run and leaves it where it is (to upload a
+new version of it with the same name, use a PUT: see [Uploading files](#uploading-files)). With **`pattern`**, it
 reads every file of the folder whose name matches (`*`, `?`, `[...]`, in the name only, not in subfolders), by
 name order, and **moves each one to `done/`** in that folder, as `<name>_<YYYYMMDDHHMMSS><ext>` (UTC), as soon as its
 output is written. Each run then only sees what is pending:
@@ -254,10 +255,19 @@ mkdir -p workspace/data/input/ventas
 curl -u uploader:a-password --data-binary @enero.xlsx http://localhost:9001/input/ventas/enero.xlsx
 ```
 
+A file that a job reads with `path` on every run, and that you upload again with the same name, goes with a PUT
+(`-T` in curl), which replaces it:
+
+```bash
+curl -u uploader:a-password -T finanzas.xlsx http://localhost:9001/input/finanzas/finanzas.xlsx
+```
+
 - **It only takes files in**: it doesn't list, send or delete them. It sees `data/input/` and nothing else.
 - **The folder must exist**: a mistyped one is an error (404), instead of a file that no job reads.
-- **Nothing is replaced**: if `enero.xlsx` is still pending, the new one is kept as `enero_2.xlsx`.
-- **A job never reads half a file**: it shows up in its folder when it is whole. The limit is 50 MB.
+- **POST adds, PUT replaces**: if `enero.xlsx` is still pending, a POST keeps the new one as `enero_2.xlsx`, and a
+  PUT puts it in its place (the answer is 200 instead of 201, with `"replaced": true`).
+- **A job never reads half a file**: it shows up in its folder when it is whole, and an upload that is cut off
+  leaves the file it would have replaced as it was. The limit is 50 MB.
 
 > [!WARNING]
 > It speaks plain HTTP, so the password and the files travel unencrypted. Keep its port in your local network or a
