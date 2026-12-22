@@ -184,3 +184,39 @@ def test_an_empty_table_is_still_written():
     service(sales, files, table__none=lambda data: pd.DataFrame(columns=["x"])).execute("sales")
 
     assert files.files["out.csv"] == b"x\n"
+
+
+def skipping(origin: dict, destination: dict, **options) -> Job:
+    """A job whose destination has skip_empty."""
+    plain = job(origin, destination, **options)
+    return Job(plain.name, plain.origin, Destination(plain.destination.location, "csv", skip_empty=True),
+               plain.before, plain.after)
+
+
+def test_with_skip_empty_an_empty_table_is_not_written_and_its_file_is_done():
+    """
+    Checks: with skip_empty, a file whose data ends without rows writes nothing, the job doesn't fail, and the
+    file is moved to done/ as if it had been written.
+
+    If it fails: a table that is empty for days would deliver one empty file a day, or fail every day, or its
+    file would be read again on every run.
+    """
+    files = MemoryFiles({"in/a.csv": b"x\n1\n"})
+    sales = skipping({"pattern": "in/*.csv"}, {"path": "out/{name}.csv"}, after=(Transformation("table.none"),))
+
+    service(sales, files, table__none=lambda data: data.iloc[0:0]).execute("sales")
+
+    assert [re.sub(r"_\d{14}", "", path) for path in files.files] == ["in/done/a.csv"]
+
+
+def test_with_skip_empty_a_table_with_rows_is_written():
+    """
+    Checks: with skip_empty, data with rows is written as without it.
+
+    If it fails: skip_empty would stop the data it should let through.
+    """
+    files = MemoryFiles({"in.csv": b"x\n1\n"})
+
+    service(skipping({"path": "in.csv"}, {"path": "out.csv"}), files).execute("sales")
+
+    assert files.files["out.csv"] == b"x\n1\n"

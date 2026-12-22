@@ -31,7 +31,8 @@ class RunJobService:
 
     The Lister of the origin's system says what is read: that path is followed once per Item (in a
     system that doesn't list, one: the location itself), and each Item is marked as processed as soon as
-    its output is written. If one fails, the others go on and ItemsFailedError is raised at the end with
+    its output is written (or, with `skip_empty` in the destination, as soon as it turns out to have no rows:
+    then nothing is written). If one fails, the others go on and ItemsFailedError is raised at the end with
     the error of each; if there was only one, its own error is raised.
 
     In the texts of the options of the destination's location, every time it is written:
@@ -108,7 +109,10 @@ class RunJobService:
 
         for transform in after:
             data = transform(data)
-        content = self._serializers.create(job.destination.format).serialize(data)
+        if job.destination.skip_empty and len(data) == 0:
+            logger.info("Job '%s': nothing to write (0 rows)", job.name)
+            return
+        content =self._serializers.create(job.destination.format).serialize(data)
         self._writers.create(_destination(job.destination.location, name)).write(content)
 
     def _resolve(self, transformation: Transformation) -> Callable[[Any], Any]:

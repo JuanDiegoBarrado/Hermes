@@ -38,6 +38,7 @@ class YamlJobRepository(JobRepository):
             system: output
             path: ventas.csv     # can have {name} and {timestamp} (see RunJobService)
           format: csv
+          skip_empty: true       # optional (by default, false); true: data without rows isn't written
         schedule:                # optional; when it runs in server mode
           cron: "0 6 * * *"
           timezone: Europe/Madrid  # optional; by default, the local time
@@ -99,7 +100,10 @@ class YamlJobRepository(JobRepository):
             return Job(
                 name=path.stem,
                 origin=Origin(*_endpoint_from_dict(data["origin"])),
-                destination=Destination(*_endpoint_from_dict(data["destination"])),
+                destination=Destination(
+                    *_endpoint_from_dict(data["destination"]),
+                    skip_empty=_boolean("skip_empty", data["destination"].get("skip_empty", False)),
+                ),
                 before=_transformations_from_list(transforms.get("before") or []),
                 after=_transformations_from_list(transforms.get("after") or []),
                 schedule=_schedule_from_dict(data.get("schedule")),
@@ -136,7 +140,10 @@ def _endpoint_from_dict(data: dict[str, Any]) -> tuple[Location, str]:
 
 def _endpoint_to_dict(endpoint: Origin | Destination) -> dict[str, Any]:
     location = {"system": endpoint.location.system, **endpoint.location.options}
-    return {"location": location, "format": endpoint.format}
+    data: dict[str, Any] = {"location": location, "format": endpoint.format}
+    if isinstance(endpoint, Destination) and endpoint.skip_empty:
+        data["skip_empty"] = True
+    return data
 
 
 def _transformations_from_list(data: list[dict[str, Any]]) -> tuple[Transformation, ...]:
@@ -153,8 +160,12 @@ def _schedule_from_dict(data: dict[str, Any] | None) -> Schedule | None:
 
 
 def _enabled_from_value(value: Any) -> bool:
+    return _boolean("enabled", value)
+
+
+def _boolean(key: str, value: Any) -> bool:
     if not isinstance(value, bool):
-        raise ValueError(f"'enabled' must be true or false, not {value!r}")
+        raise ValueError(f"'{key}' must be true or false, not {value!r}")
     return value
 
 

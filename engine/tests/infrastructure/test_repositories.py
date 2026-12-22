@@ -45,6 +45,7 @@ transforms:
 destination:
   location: {system: http, url: "https://example.com", basic_auth: "jd:secret"}
   format: csv
+  skip_empty: true
 schedule: {cron: "0 6 * * *", timezone: Europe/Madrid}
 enabled: false
 """)
@@ -52,7 +53,8 @@ enabled: false
     assert YamlJobRepository(tmp_path).find("sales") == Job(
         name="sales",
         origin=Origin(Location("filesystem", {"pattern": "in/*.xlsx"}), "xlsx"),
-        destination=Destination(Location("http", {"url": "https://example.com", "basic_auth": "jd:secret"}), "csv"),
+        destination=Destination(Location("http", {"url": "https://example.com", "basic_auth": "jd:secret"}), "csv",
+                                skip_empty=True),
         before=(Transformation("text.clean"),),
         after=(Transformation("table.select", {"columns": ["a", "b"]}),),
         schedule=Schedule("0 6 * * *", "Europe/Madrid"),
@@ -62,15 +64,18 @@ enabled: false
 
 def test_what_a_job_does_not_say_has_a_default(tmp_path):
     """
-    Checks: a job with only its origin and destination has no transforms nor schedule, and is enabled.
+    Checks: a job with only its origin and destination has no transforms nor schedule, is enabled, and writes
+    its data even without rows.
 
-    If it fails: the simplest job would not be valid, or would not be served.
+    If it fails: the simplest job would not be valid, or would not be served, or would stop delivering the
+    days without data.
     """
     write(tmp_path, "simple.yaml", MINIMAL)
 
     job = YamlJobRepository(tmp_path).find("simple")
 
     assert (job.before, job.after, job.schedule, job.enabled) == ((), (), None, True)
+    assert job.destination.skip_empty is False
 
 
 def test_variables_come_from_the_environment(tmp_path, monkeypatch):
@@ -138,6 +143,19 @@ def test_enabled_must_be_true_or_false(tmp_path):
         YamlJobRepository(tmp_path).find("odd")
 
 
+def test_skip_empty_must_be_true_or_false(tmp_path):
+    """
+    Checks: skip_empty with text ("yes please") in the destination makes the job invalid.
+
+    If it fails: any text counts as true, and a job could stop delivering its empty days without anyone having
+    asked for it.
+    """
+    write(tmp_path, "odd.yaml", MINIMAL + "  skip_empty: yes please\n")
+
+    with pytest.raises(InvalidJobError):
+        YamlJobRepository(tmp_path).find("odd")
+
+
 def test_lists_the_jobs_without_reading_them(tmp_path):
     """
     Checks: the names are those of the .yaml files, in order, invalid ones included. A folder that doesn't
@@ -164,7 +182,7 @@ def test_a_saved_job_is_read_back_the_same(tmp_path):
     job = Job(
         "sales",
         Origin(Location("http", {"url": "https://example.com"}), "json"),
-        Destination(Location("filesystem", {"path": "año.csv"}), "csv"),
+        Destination(Location("filesystem", {"path": "año.csv"}), "csv", skip_empty=True),
         before=(Transformation("text.clean"),),
         after=(Transformation("table.select", {"columns": ["a"]}),),
         schedule=Schedule("0 6 * * *", "Europe/Madrid"),
