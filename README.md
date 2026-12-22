@@ -154,11 +154,17 @@ destination:
     url: ${DELIVERY_URL}/ventas                 # ${...}: from the environment or the .env
     basic_auth: ${DELIVERY_AUTH}
   format: csv                                   # how to write it
+  skip_empty: true                              # optional (false by default); true: data without rows isn't written
 schedule:                                       # optional: without it, the job only runs when asked
   cron: "0 6 * * *"                             # every day at 06:00
   timezone: Europe/Madrid                       # optional: the local time by default
 enabled: true                                   # optional (true by default); false: serve skips it
 ```
+
+By default, data without rows is still written: a CSV with only its header. With `skip_empty: true` nothing is
+written, the job ends fine and, if the origin lists files, the file read counts as processed. It suits a
+destination that gets a new file each time (an http endpoint, a path with `{timestamp}`), where an empty one adds
+nothing; with a fixed path, the output of the last run with rows stays there.
 
 ### Systems
 
