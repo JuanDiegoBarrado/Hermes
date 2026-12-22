@@ -18,6 +18,8 @@ import input_server
 
 USERS = {"jd": "secret", "phone": "other"}
 CONTENT = b"PK\x03\x04" + bytes(range(256))
+# The two ways in: POST adds a file, PUT replaces the one with its name
+METHODS = ["POST", "PUT"]
 
 
 class Client:
@@ -25,8 +27,8 @@ class Client:
         self.port = port
 
     def upload(self, path: str, body: bytes = CONTENT, user: str | None = "jd",
-               password: str = "secret") -> tuple[int, dict]:
-        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body, method="POST")
+               password: str = "secret", method: str = "POST") -> tuple[int, dict]:
+        request = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=body, method=method)
         if user is not None:
             request.add_header("Authorization", basic(user, password))
         try:
@@ -63,8 +65,64 @@ def test_keeps_an_uploaded_file_with_its_name(client, tmp_path):
 
     If it fails: the jobs wouldn't find the files uploaded, or would read them altered.
     """
-    assert client.upload("/input/sales/march.xlsx") == (201, {"file": "input/sales/march.xlsx"})
+    assert client.upload("/input/sales/march.xlsx") == (201, {"file": "input/sales/march.xlsx", "replaced": False})
     assert files(tmp_path) == {"sales/march.xlsx": CONTENT}
+
+
+def test_put_replaces_a_pending_file_with_the_same_name(client, tmp_path):
+    """
+    Checks: a PUT with the name of a file still pending replaces it, without a suffix, and the answer (200)
+    says so. Nothing is left in .incoming/.
+
+    If it fails: a file read with `path` on every run would keep its first version, or pile up copies.
+    """
+    client.upload("/input/sales/march.xlsx", b"old")
+
+    answer = client.upload("/input/sales/march.xlsx", b"new", method="PUT")
+
+    assert answer == (200, {"file": "input/sales/march.xlsx", "replaced": True})
+    assert files(tmp_path) == {"sales/march.xlsx": b"new"}
+
+
+def test_put_keeps_a_file_that_is_not_there_yet(client, tmp_path):
+    """
+    Checks: a PUT with a name that isn't in the folder keeps the file as a POST would (201).
+
+    If it fails: the first upload of a file that is then always replaced would fail.
+    """
+    assert client.upload("/input/sales/march.xlsx", method="PUT") == (
+        201, {"file": "input/sales/march.xlsx", "replaced": False})
+    assert files(tmp_path) == {"sales/march.xlsx": CONTENT}
+
+
+def test_put_replaces_only_the_file_with_its_name(client, tmp_path):
+    """
+    Checks: a PUT leaves the other files of the folder, and the copies with a suffix, as they were.
+
+    If it fails: replacing one file would touch others that the jobs haven't read.
+    """
+    for body in (b"0", b"1"):
+        client.upload("/input/sales/march.xlsx", body)
+    client.upload("/input/sales/april.xlsx", b"a")
+
+    client.upload("/input/sales/march.xlsx", b"new", method="PUT")
+
+    assert files(tmp_path) == {"sales/march.xlsx": b"new", "sales/march_2.xlsx": b"1", "sales/april.xlsx": b"a"}
+
+
+def test_keeps_one_whole_file_when_put_at_once(client, tmp_path):
+    """
+    Checks: twenty PUTs at the same time with the same name leave one file, whole, which is one of them.
+
+    If it fails: two uploads at once could mix their bytes, or leave copies with a suffix.
+    """
+    bodies = [str(i).encode() * 1000 for i in range(20)]
+    with ThreadPoolExecutor(20) as pool:
+        answers = list(pool.map(lambda b: client.upload("/input/sales/a.csv", b, method="PUT")[0], bodies))
+
+    assert sorted(answers) == [200] * 19 + [201]
+    assert list(files(tmp_path)) == ["sales/a.csv"]
+    assert files(tmp_path)["sales/a.csv"] in bodies
 
 
 def test_takes_names_with_spaces_and_accents(client, tmp_path):
@@ -112,14 +170,15 @@ def test_keeps_every_file_uploaded_at_once(client, tmp_path):
         pytest.param({"user": "nobody"}, id="unknown user"),
     ],
 )
-def test_rejects_a_file_without_a_user_and_its_password(client, tmp_path, credentials):
+@pytest.mark.parametrize("method", METHODS)
+def test_rejects_a_file_without_a_user_and_its_password(client, tmp_path, method, credentials):
     """
     Checks: an upload without credentials, or with ones that aren't a user of INPUT_USERS and its password
     (the test id says which), is answered 401, and nothing is kept.
 
     If it fails: anyone who can reach the port could put files where the jobs read them.
     """
-    assert client.upload("/input/sales/march.xlsx", **credentials)[0] == 401
+    assert client.upload("/input/sales/march.xlsx", method=method, **credentials)[0] == 401
     assert files(tmp_path) == {}
 
 
@@ -133,14 +192,15 @@ def test_every_user_uploads_with_its_own_password(client):
     assert client.upload("/input/sales/b.csv", user="phone", password="other")[0] == 201
 
 
-def test_rejects_a_folder_that_does_not_exist(client, tmp_path):
+@pytest.mark.parametrize("method", METHODS)
+def test_rejects_a_folder_that_does_not_exist(client, tmp_path, method):
     """
     Checks: a file for a folder that isn't in data/input/ is answered 404, and the folder isn't created.
 
     If it fails: a mistyped folder would keep a file that no job reads, and whoever uploaded it would think
     it was on its way.
     """
-    assert client.upload("/input/saels/march.xlsx")[0] == 404
+    assert client.upload("/input/saels/march.xlsx", method=method)[0] == 404
     assert not (tmp_path / "saels").exists()
 
 
@@ -163,28 +223,31 @@ def test_rejects_a_folder_that_does_not_exist(client, tmp_path):
         ("/", 404),
     ],
 )
-def test_rejects_anything_but_a_file_of_a_folder(client, tmp_path, path, expected):
+@pytest.mark.parametrize("method", METHODS)
+def test_rejects_anything_but_a_file_of_a_folder(client, tmp_path, method, path, expected):
     """
     Checks: a path that leaves the folder (also escaped), a hidden or unusable name, or a URL that isn't
     /input/<folder>/<file> (the test id says which) is rejected, and nothing is kept.
 
     If it fails: an upload could write outside data/input/, or where no job would read it.
     """
-    assert client.upload(path)[0] == expected
+    assert client.upload(path, method=method)[0] == expected
     assert files(tmp_path) == {}
 
 
-def test_rejects_an_empty_file(client, tmp_path):
+@pytest.mark.parametrize("method", METHODS)
+def test_rejects_an_empty_file(client, tmp_path, method):
     """
     Checks: a file without content is answered 400, and nothing is kept.
 
     If it fails: a wrong path in curl, which sends nothing, would leave a file that makes its job fail.
     """
-    assert client.upload("/input/sales/march.xlsx", b"")[0] == 400
+    assert client.upload("/input/sales/march.xlsx", b"", method=method)[0] == 400
     assert files(tmp_path) == {}
 
 
-def test_rejects_a_file_larger_than_the_limit(client, tmp_path, monkeypatch):
+@pytest.mark.parametrize("method", METHODS)
+def test_rejects_a_file_larger_than_the_limit(client, tmp_path, method, monkeypatch):
     """
     Checks: a file larger than MAX_FILE_BYTES is answered 413, and nothing is kept. One of exactly the
     limit is kept.
@@ -193,28 +256,48 @@ def test_rejects_a_file_larger_than_the_limit(client, tmp_path, monkeypatch):
     """
     monkeypatch.setattr(input_server, "MAX_FILE_BYTES", len(CONTENT))
 
-    assert client.upload("/input/sales/a.xlsx", CONTENT + b"x")[0] == 413
+    assert client.upload("/input/sales/a.xlsx", CONTENT + b"x", method=method)[0] == 413
     assert files(tmp_path) == {}
-    assert client.upload("/input/sales/a.xlsx", CONTENT)[0] == 201
+    assert client.upload("/input/sales/a.xlsx", CONTENT, method=method)[0] == 201
 
 
-def test_does_not_keep_an_upload_that_is_cut_off(client, tmp_path):
+def cut_off(client, method: str, path: str) -> bytes:
+    """Sends an upload that ends before everything it announced, and returns the answer."""
+    with socket.create_connection(("127.0.0.1", client.port)) as connection:
+        connection.sendall(
+            f"{method} {path} HTTP/1.1\r\nAuthorization: {basic('jd', 'secret')}\r\n"
+            "Content-Length: 100\r\n\r\nonly this".encode()
+        )
+        connection.shutdown(socket.SHUT_WR)
+        return connection.makefile("rb").read()
+
+
+@pytest.mark.parametrize("method", METHODS)
+def test_does_not_keep_an_upload_that_is_cut_off(client, tmp_path, method):
     """
     Checks: a connection that ends before sending everything it announced is answered 400, and nothing is
     kept.
 
     If it fails: half a file would be left for a job to read, as if it were the whole one.
     """
-    with socket.create_connection(("127.0.0.1", client.port)) as connection:
-        connection.sendall(
-            f"POST /input/sales/a.csv HTTP/1.1\r\nAuthorization: {basic('jd', 'secret')}\r\n"
-            "Content-Length: 100\r\n\r\nonly this".encode()
-        )
-        connection.shutdown(socket.SHUT_WR)
-        answer = connection.makefile("rb").read()
+    answer = cut_off(client, method, "/input/sales/a.csv")
 
     assert b" 400 " in answer.splitlines()[0]
     assert files(tmp_path) == {}
+
+
+def test_a_put_that_is_cut_off_leaves_the_file_it_would_replace(client, tmp_path):
+    """
+    Checks: a PUT cut off before the end is answered 400, and the file with its name stays as it was.
+
+    If it fails: a failed upload would leave the job without its file, or with half of the new one.
+    """
+    client.upload("/input/sales/a.csv", b"old")
+
+    answer = cut_off(client, "PUT", "/input/sales/a.csv")
+
+    assert b" 400 " in answer.splitlines()[0]
+    assert files(tmp_path) == {"sales/a.csv": b"old"}
 
 
 def test_only_takes_files_in(client, tmp_path):
