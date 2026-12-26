@@ -1,17 +1,17 @@
 """Where Hermes starts: puts the pieces together and launches the command line.
 
-    python engine/src/main.py run <job>
-    python engine/src/main.py serve [job ...]
+    python engine/src/main.py run [extraction | extraction/job]
+    python engine/src/main.py serve [extraction ...]
 
-Everything of the user is in the workspace: the jobs in jobs/, the transformations in transforms/ and the
-data in data/.
+Everything of the user is in the workspace: the extractions in extractions/, each with its jobs and its
+transformations, and the data in data/.
 
 Settings, in the .env in the folder of Hermes (a variable already set in the environment wins):
     WORKSPACE_DIR           the folder of the workspace, absolute or relative to that of Hermes (by
                             default: workspace)
     HERMES_WAKEUP_SECONDS   in server mode, how often it wakes up at least (by default: 900)
 
-    The e-mail sent when a job fails in server mode. If any is missing (but SMTP_PORT), none is sent:
+    The e-mail sent when an extraction fails in server mode. If any is missing (but SMTP_PORT), none is sent:
     ALERT_EMAIL             who gets it
     SMTP_HOST               SMTP server it is sent through, as SMTP_USER, who is also the sender
     SMTP_PORT               465 uses TLS, any other STARTTLS (by default: 587)
@@ -35,7 +35,8 @@ from application.factories.parser_factory import ParserFactory
 from application.factories.reader_factory import ReaderFactory
 from application.factories.serializer_factory import SerializerFactory
 from application.factories.writer_factory import WriterFactory
-from application.services.run_due_jobs_service import RunDueJobsService
+from application.services.run_due_extractions_service import RunDueExtractionsService
+from application.services.run_extraction_service import RunExtractionService
 from application.services.run_job_service import RunJobService
 from infrastructure.adapters.listers.local_filesystem_lister import LocalFilesystemLister
 from infrastructure.adapters.parsers.csv_parser import CsvParser
@@ -47,6 +48,9 @@ from infrastructure.adapters.readers.filesystem_reader import FilesystemReader
 from infrastructure.adapters.readers.garmin_reader import GarminReader
 from infrastructure.adapters.readers.http_reader import HttpReader
 from infrastructure.adapters.readers.s3_reader import S3Reader
+from infrastructure.adapters.repositories.extraction_repositories.yaml_extraction_repository import (
+    YamlExtractionRepository,
+)
 from infrastructure.adapters.repositories.job_repositories.yaml_job_repository import YamlJobRepository
 from infrastructure.adapters.repositories.transformation_repositories.python_transformation_repository import (
     PythonTransformationRepository,
@@ -67,12 +71,18 @@ EMAIL_VARIABLES = ("ALERT_EMAIL", "SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD")
 
 
 def workspace_dir() -> Path:
-    """The folder with everything of the user: jobs/, transforms/ and data/."""
+    """The folder with everything of the user: extractions/ and data/."""
     workspace = ROOT / (os.getenv("WORKSPACE_DIR") or "workspace")
-    # Looks for jobs/, not only for the folder: Docker Desktop creates an empty one if it doesn't exist
-    if not (workspace / "jobs").is_dir():
-        raise ValueError(f"WORKSPACE_DIR is not a workspace, it has no folder jobs/: {workspace}")
-    return workspace
+    # Looks for extractions/, not only for the folder: Docker Desktop creates an empty one if it doesn't exist
+    if (workspace / "extractions").is_dir():
+        return workspace
+    if (workspace / "jobs").is_dir():
+        raise ValueError(
+            f"The workspace is of Hermes 1, with its jobs in jobs/: {workspace}. Since Hermes 2 they go in "
+            "extractions/<name>/jobs/, their transforms in extractions/<name>/transforms/ and their schedule in "
+            "extractions/<name>/<name>.yaml. The README says how to move them"
+        )
+    raise ValueError(f"WORKSPACE_DIR is not a workspace, it has no folder extractions/: {workspace}")
 
 
 def wakeup_seconds() -> float:
@@ -110,7 +120,7 @@ def build_run_job_service(jobs: YamlJobRepository, workspace: Path) -> RunJobSer
     data = workspace / "data"
     return RunJobService(
         jobs=jobs,
-        transformations=PythonTransformationRepository(workspace / "transforms"),
+        transformations=PythonTransformationRepository(workspace / "extractions"),
         listers=ListerFactory(
             {"filesystem": LocalFilesystemLister, "input": partial(LocalFilesystemLister, root=data / "input")}
         ),
@@ -141,9 +151,13 @@ if __name__ == "__main__":
     load_dotenv(ROOT / ".env")
     wakeup = wakeup_seconds()
     workspace = workspace_dir()
-    jobs = YamlJobRepository(workspace / "jobs")
+    extractions = YamlExtractionRepository(workspace / "extractions")
+    jobs = YamlJobRepository(workspace / "extractions")
     run_job = build_run_job_service(jobs, workspace)
+    run_extraction = RunExtractionService(extractions, jobs, run_job)
     # How late a run has to be to be logged: the loop wakes up at the time of each run, so going over the
     # longest it waits only happens if the machine was asleep or very busy.
-    run_due_jobs = RunDueJobsService(jobs, run_job, late_after=timedelta(seconds=wakeup), notifier=build_notifier())
-    sys.exit(main(sys.argv[1:], run_job, run_due_jobs, wakeup))
+    run_due_extractions = RunDueExtractionsService(
+        extractions, run_extraction, late_after=timedelta(seconds=wakeup), notifier=build_notifier()
+    )
+    sys.exit(main(sys.argv[1:], run_job, run_extraction, run_due_extractions, wakeup))

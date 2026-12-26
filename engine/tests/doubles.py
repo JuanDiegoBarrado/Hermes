@@ -5,46 +5,77 @@ from datetime import datetime
 from application.ports.filesystem_lister import FilesystemLister
 from application.ports.notifier import Notifier
 from application.ports.reader import Reader
+from application.ports.repositories.extraction_repository import ExtractionRepository
 from application.ports.repositories.job_repository import JobRepository
 from application.ports.repositories.transformation_repository import TransformationRepository
 from application.ports.writer import Writer
+from domain.extraction import Extraction
 from domain.job import Job
 
 
+class MemoryExtractions(ExtractionRepository):
+    """Extractions in a dict. A value that is an exception is raised when its extraction is read, as an invalid
+    file would."""
+
+    def __init__(self, *extractions: Extraction) -> None:
+        self.extractions: dict[str, Extraction | Exception] = {
+            extraction.name: extraction for extraction in extractions
+        }
+
+    def find(self, name: str) -> Extraction | None:
+        extraction = self.extractions.get(name)
+        if isinstance(extraction, Exception):
+            raise extraction
+        return extraction
+
+    def find_names(self) -> list[str]:
+        return sorted(self.extractions)
+
+    def find_all(self) -> list[Extraction]:
+        return [self.find(name) for name in self.find_names()]
+
+    def save(self, extraction: Extraction) -> None:
+        self.extractions[extraction.name] = extraction
+
+
 class MemoryJobs(JobRepository):
-    """Jobs in a dict. A value that is an exception is raised when its job is read, as an invalid file would."""
+    """Jobs in a dict, by extraction and name. A value that is an exception is raised when its job is read, as
+    an invalid file would."""
 
     def __init__(self, *jobs: Job) -> None:
-        self.jobs: dict[str, Job | Exception] = {job.name: job for job in jobs}
+        self.jobs: dict[tuple[str, str], Job | Exception] = {(job.extraction, job.name): job for job in jobs}
 
-    def find(self, name: str) -> Job | None:
-        job = self.jobs.get(name)
+    def find(self, extraction: str, name: str) -> Job | None:
+        job = self.jobs.get((extraction, name))
         if isinstance(job, Exception):
             raise job
         return job
 
-    def find_names(self) -> list[str]:
-        return sorted(self.jobs)
+    def find_names(self, extraction: str) -> list[str]:
+        return sorted(name for owner, name in self.jobs if owner == extraction)
 
     def find_all(self) -> list[Job]:
-        return [self.find(name) for name in self.find_names()]
+        return [self.find(*key) for key in sorted(self.jobs)]
 
     def save(self, job: Job) -> None:
-        self.jobs[job.name] = job
+        self.jobs[job.extraction, job.name] = job
 
-    def delete(self, name: str) -> None:
-        self.jobs.pop(name, None)
+    def delete(self, extraction: str, name: str) -> None:
+        self.jobs.pop((extraction, name), None)
 
 
 class MemoryTransformations(TransformationRepository):
-    def __init__(self, **functions) -> None:
+    """The functions of one extraction; any other has none."""
+
+    def __init__(self, extraction: str, **functions) -> None:
+        self._extraction = extraction
         self._functions = {name.replace("__", "."): function for name, function in functions.items()}
 
-    def find(self, name: str):
-        return self._functions.get(name)
+    def find(self, extraction: str, name: str):
+        return self.find_all(extraction).get(name)
 
-    def find_all(self):
-        return dict(self._functions)
+    def find_all(self, extraction: str):
+        return dict(self._functions) if extraction == self._extraction else {}
 
 
 class MemoryFiles:
@@ -88,10 +119,10 @@ class MemoryFiles:
 
 class RecordingNotifier(Notifier):
     def __init__(self, error: Exception | None = None) -> None:
-        self.failures: list[tuple[str, datetime, str]] = []
+        self.failures: list[tuple[str, str, datetime | None]] = []
         self._error = error
 
-    def notify_failure(self, job: str, scheduled: datetime, error: str) -> None:
-        self.failures.append((job, scheduled, error))
+    def notify_failure(self, extraction: str, error: str, scheduled: datetime | None = None) -> None:
+        self.failures.append((extraction, error, scheduled))
         if self._error is not None:
             raise self._error

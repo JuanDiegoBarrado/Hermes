@@ -7,7 +7,7 @@ from croniter import croniter
 
 @dataclass(frozen=True)
 class Schedule:
-    """When a job runs in server mode.
+    """When an extraction runs in server mode.
 
     `cron` is a cron expression of 5 fields (minute hour day-of-month month day-of-week), e.g.
     "0 6 * * *" = every day at 06:00. `timezone` is the IANA time zone it is read in (e.g.

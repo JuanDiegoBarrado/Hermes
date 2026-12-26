@@ -17,6 +17,4 @@ destination:
     system: output
     path: garmin/activities_{timestamp}.csv
   format: csv
-schedule:
-  cron: "0 6 * * *"
 enabled: false

@@ -20,12 +20,16 @@ from domain.transformation import Transformation
 logger = logging.getLogger(__name__)
 
 
+class NotFoundError(LookupError):
+    """What was asked for by its name (an extraction, a job or a transformation) doesn't exist."""
+
+
 class ItemsFailedError(Exception):
     """Some of the Items of a job that reads several failed; the others were processed."""
 
 
 class RunJobService:
-    """Use case: run a job.
+    """Use case: run a job, whether it is enabled or not.
 
     Origin -> bytes -> [before] -> DataFrame -> [after] -> bytes -> destination.
 
@@ -59,20 +63,20 @@ class RunJobService:
         self._serializers = serializers
         self._writers = writers
 
-    def execute(self, job_name: str) -> None:
-        """Runs the job with that name. Raises LookupError if the job or one of its transformations doesn't
-        exist; the latter is checked before reading the origin."""
-        job = self._jobs.find(job_name)
+    def execute(self, extraction: str, name: str) -> None:
+        """Runs the job `name` of `extraction`. Raises NotFoundError if the job or one of its transformations
+        doesn't exist; the latter is checked before reading the origin."""
+        job = self._jobs.find(extraction, name)
         if job is None:
-            raise LookupError(f"There is no job '{job_name}'")
+            raise NotFoundError(f"There is no job '{extraction}/{name}'")
 
-        before = [self._resolve(t) for t in job.before]
-        after = [self._resolve(t) for t in job.after]
+        before = [self._resolve(extraction, t) for t in job.before]
+        after = [self._resolve(extraction, t) for t in job.after]
 
         lister = self._listers.create(job.origin.location)
         items = lister.items()
         if not items:
-            logger.info("Job '%s': nothing pending", job.name)
+            logger.info("%s: nothing pending", job.id)
         failures = []
         for item in items:
             try:
@@ -82,17 +86,15 @@ class RunJobService:
             except Exception:
                 if len(items) == 1:
                     raise
-                logger.exception("Job '%s': '%s' failed", job.name, item.name)
+                logger.exception("%s: '%s' failed", job.id, item.name)
                 failures.append((item.name, traceback.format_exc()))
             else:
                 if item.name is not None:
-                    logger.info("Job '%s': '%s' processed", job.name, item.name)
+                    logger.info("%s: '%s' processed", job.id, item.name)
         if failures:
             names = ", ".join(f"'{name}'" for name, _ in failures)
             details = "\n".join(f"--- {name}\n{error}" for name, error in failures)
-            raise ItemsFailedError(
-                f"Job '{job.name}': {len(failures)} of {len(items)} failed ({names})\n\n{details}"
-            )
+            raise ItemsFailedError(f"{job.id}: {len(failures)} of {len(items)} failed ({names})\n\n{details}")
 
     def _run(
         self,
@@ -110,16 +112,16 @@ class RunJobService:
         for transform in after:
             data = transform(data)
         if job.destination.skip_empty and len(data) == 0:
-            logger.info("Job '%s': nothing to write (0 rows)", job.name)
+            logger.info("%s: nothing to write (0 rows)", job.id)
             return
-        content =self._serializers.create(job.destination.format).serialize(data)
+        content = self._serializers.create(job.destination.format).serialize(data)
         self._writers.create(_destination(job.destination.location, name)).write(content)
 
-    def _resolve(self, transformation: Transformation) -> Callable[[Any], Any]:
+    def _resolve(self, extraction: str, transformation: Transformation) -> Callable[[Any], Any]:
         """The function of the transformation, with its arguments already given."""
-        function = self._transformations.find(transformation.name)
+        function = self._transformations.find(extraction, transformation.name)
         if function is None:
-            raise LookupError(f"There is no transformation '{transformation.name}'")
+            raise NotFoundError(f"There is no transformation '{transformation.name}' in '{extraction}'")
         return partial(function, **transformation.options)
 
 
