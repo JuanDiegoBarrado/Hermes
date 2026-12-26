@@ -1,5 +1,6 @@
 """Tests of main.py: what Hermes takes from the environment when it starts, and how it is wired."""
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -21,7 +22,7 @@ def test_reads_how_often_to_wake_up(monkeypatch):
     """
     Checks: HERMES_WAKEUP_SECONDS is read as a number, and is 900 when it isn't set.
 
-    If it fails: the server would look at its jobs at another pace than the one configured.
+    If it fails: the server would look at its extractions at another pace than the one configured.
     """
     assert main.wakeup_seconds() == 900
     monkeypatch.setenv("HERMES_WAKEUP_SECONDS", "0.5")
@@ -61,22 +62,22 @@ def test_the_workspace_is_the_folder_configured(monkeypatch, tmp_path):
     Checks: the workspace is workspace/ in the folder of Hermes, the one of WORKSPACE_DIR when it is set,
     relative to the folder of Hermes unless it is absolute.
 
-    If it fails: Hermes would run the jobs of another folder, or none.
+    If it fails: Hermes would run the extractions of another folder, or none.
     """
     root = Path(__file__).parents[2]
     assert main.workspace_dir() == root / "workspace"
     monkeypatch.setenv("WORKSPACE_DIR", "examples")
     assert main.workspace_dir() == root / "examples"
-    (tmp_path / "jobs").mkdir()
+    (tmp_path / "extractions").mkdir()
     monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
     assert main.workspace_dir() == tmp_path
 
 
 def test_a_workspace_that_does_not_exist_stops_hermes(monkeypatch, tmp_path):
     """
-    Checks: a WORKSPACE_DIR that doesn't exist, or has no jobs/ in it, fails with a ValueError.
+    Checks: a WORKSPACE_DIR that doesn't exist, or has no extractions/ in it, fails with a ValueError.
 
-    If it fails: the server would start with a mistyped WORKSPACE_DIR, find no jobs and run nothing.
+    If it fails: the server would start with a mistyped WORKSPACE_DIR, find no extractions and run nothing.
     """
     wrong = tmp_path / "wrokspace"
     monkeypatch.setenv("WORKSPACE_DIR", str(wrong))
@@ -88,21 +89,82 @@ def test_a_workspace_that_does_not_exist_stops_hermes(monkeypatch, tmp_path):
         main.workspace_dir()
 
 
+def test_a_workspace_of_hermes_1_stops_hermes_and_says_what_to_do(monkeypatch, tmp_path):
+    """
+    Checks: a workspace with jobs/ and without extractions/ fails with a ValueError that says where its files
+    go now.
+
+    If it fails: whoever updates Hermes would be told that their workspace isn't one, or that it has nothing to
+    run.
+    """
+    (tmp_path / "jobs").mkdir()
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+
+    with pytest.raises(ValueError, match="extractions/<name>/jobs/"):
+        main.workspace_dir()
+
+
+@pytest.mark.parametrize(
+    "arguments, files",
+    [
+        (["run"], []),
+        (["run", "shop/sales"], []),
+        (["run", "--log"], ["draft/*.log", "shop/*.log"]),
+        (["run", "shop/sales", "--log"], ["shop/*_sales.log"]),
+    ],
+    ids=["run", "run a job", "run with --log", "run a job with --log"],
+)
+def test_the_log_of_a_run_goes_to_the_screen_or_to_its_file(monkeypatch, tmp_path, caplog, arguments, files):
+    """
+    Checks: the whole program, from its command line. `run` writes no files and shows what each job does; with
+    --log, each run leaves its file in data/logs/ of the workspace, also that of an extraction that can't be
+    read, and what each job does isn't shown (the test id says which).
+
+    If it fails: the logs would be somewhere the workspace doesn't cover, and be lost with the container, or
+    --log would do nothing.
+    """
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    (tmp_path / "data" / "input").mkdir(parents=True)
+    (tmp_path / "data" / "input" / "in.csv").write_text("a\n1\n", encoding="utf-8")
+    for path, text in {
+        "draft/draft.yaml": "schedule: {cron: every day}",
+        "shop/shop.yaml": "",
+        "shop/jobs/sales.yaml": """
+origin: {location: {system: input, path: in.csv}, format: csv}
+destination: {location: {system: output, path: out.csv}, format: csv}
+""",
+    }.items():
+        file = tmp_path / "extractions" / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    with caplog.at_level(logging.INFO):
+        main.start(arguments)
+
+    logs = tmp_path / "data" / "logs"
+    assert len(list(logs.rglob("*.log"))) == len(files)
+    assert all(len(list(logs.glob(pattern))) == 1 for pattern in files)
+    assert ("shop/sales: done" in caplog.text) == (not files)
+    assert (tmp_path / "data" / "output" / "out.csv").is_file()
+
+
 def run(workspace: Path, name: str, job: str) -> None:
-    """Runs a job of the workspace, with everything wired as main.py does."""
-    (workspace / "jobs").mkdir(exist_ok=True)
-    (workspace / "jobs" / f"{name}.yaml").write_text(job, encoding="utf-8")
-    main.build_run_job_service(YamlJobRepository(workspace / "jobs"), workspace).execute(name)
+    """Runs a job of the extraction shop of the workspace, with everything wired as main.py does."""
+    jobs = workspace / "extractions" / "shop" / "jobs"
+    jobs.mkdir(parents=True, exist_ok=True)
+    (jobs / f"{name}.yaml").write_text(job, encoding="utf-8")
+    main.build_run_job_service(YamlJobRepository(workspace / "extractions"), workspace).execute("shop", name)
 
 
 def test_runs_the_jobs_and_transforms_of_the_workspace(tmp_path):
     """
-    Checks: a job of the workspace's jobs/ finds its transform in the workspace's transforms/.
+    Checks: a job of an extraction of the workspace finds its transform in the transforms/ of that extraction.
 
     If it fails: nothing the user writes in the workspace would run.
     """
-    (tmp_path / "transforms").mkdir()
-    (tmp_path / "transforms" / "table.py").write_text("def double(data): return data * 2\n", encoding="utf-8")
+    transforms = tmp_path / "extractions" / "shop" / "transforms"
+    transforms.mkdir(parents=True)
+    (transforms / "table.py").write_text("def double(data): return data * 2\n", encoding="utf-8")
     (tmp_path / "in.csv").write_text("a\n1\n", encoding="utf-8")
     folder = tmp_path.as_posix()
 

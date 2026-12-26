@@ -13,24 +13,24 @@ class InvalidJobError(ValueError):
 
 
 class JobRepository(ABC):
-    """Where the jobs are stored. A job is identified by its name."""
+    """Where the jobs are stored. A job is identified by its extraction and its name."""
 
     @abstractmethod
-    def find(self, name: str) -> Job | None:
-        """The job with that name, or None if there isn't one. Raises InvalidJobError if it can't be read."""
+    def find(self, extraction: str, name: str) -> Job | None:
+        """That job, or None if there isn't one. Raises InvalidJobError if it can't be read."""
 
     @abstractmethod
-    def find_names(self) -> list[str]:
-        """The names of every stored job, without reading them (even if one isn't valid)."""
+    def find_names(self, extraction: str) -> list[str]:
+        """The names of the jobs of an extraction, without reading them (even if one isn't valid)."""
 
     @abstractmethod
     def find_all(self) -> list[Job]:
-        """Every stored job."""
+        """Every stored job, of every extraction."""
 
     @abstractmethod
     def save(self, job: Job) -> None:
-        """Creates the job, or replaces the one with that name."""
+        """Creates the job, or replaces the one with that name in its extraction."""
 
     @abstractmethod
-    def delete(self, name: str) -> None:
-        """Deletes the job with that name. If there isn't one, it does nothing."""
+    def delete(self, extraction: str, name: str) -> None:
+        """Deletes that job. If there isn't one, it does nothing."""

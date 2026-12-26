@@ -1,0 +1,2 @@
+# It has no schedule, so it only runs when asked: python engine/src/main.py run simpsons
+enabled: true

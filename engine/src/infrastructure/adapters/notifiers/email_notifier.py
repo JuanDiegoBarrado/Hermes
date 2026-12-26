@@ -18,12 +18,13 @@ class EmailNotifier(Notifier):
         self._password = password
         self._to = to
 
-    def notify_failure(self, job: str, scheduled: datetime, error: str) -> None:
+    def notify_failure(self, extraction: str, error: str, scheduled: datetime | None = None) -> None:
+        due = "" if scheduled is None else f" (it was due at {scheduled})"
         message = EmailMessage()
         message["From"] = self._user
         message["To"] = self._to
-        message["Subject"] = f"Hermes: the job {job} failed"
-        message.set_content(f"The job {job} failed (it was due at {scheduled}).\n\nError:\n{error}")
+        message["Subject"] = f"Hermes: the extraction {extraction} failed"
+        message.set_content(f"The extraction {extraction} failed{due}.\n\nError:\n{error}")
         self._send(message)
 
     def _send(self, message: EmailMessage) -> None:

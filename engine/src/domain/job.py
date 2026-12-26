@@ -2,24 +2,27 @@ from dataclasses import dataclass
 
 from domain.destination import Destination
 from domain.origin import Origin
-from domain.schedule import Schedule
 from domain.transformation import Transformation
 
 
 @dataclass(frozen=True)
 class Job:
-    """An extraction: read from an origin and write to a destination.
+    """One flow of an extraction: read from an origin and write to a destination.
 
-    `before` is applied, in order, to the bytes read (before the parser) and `after` to the
-    DataFrame (before the serializer). `schedule` is when it runs in server mode; without it, the
-    job only runs when asked. A job with `enabled` False isn't served in server mode (unless it is
-    asked for by its name), but it can be run by hand.
+    `extraction` is the name of the one it belongs to. `before` is applied, in order, to the bytes read
+    (before the parser) and `after` to the DataFrame (before the serializer). Its extraction skips a job
+    with `enabled` False, but it can still be run by its name.
     """
 
+    extraction: str
     name: str
     origin: Origin
     destination: Destination
     before: tuple[Transformation, ...] = ()
     after: tuple[Transformation, ...] = ()
-    schedule: Schedule | None = None
     enabled: bool = True
+
+    @property
+    def id(self) -> str:
+        """What tells it from every other job: two extractions can have one with the same name."""
+        return f"{self.extraction}/{self.name}"

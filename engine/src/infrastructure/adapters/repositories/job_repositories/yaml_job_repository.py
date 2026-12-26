@@ -10,14 +10,13 @@ from domain.destination import Destination
 from domain.job import Job
 from domain.location import Location
 from domain.origin import Origin
-from domain.schedule import Schedule
 from domain.transformation import Transformation
 
 _VARIABLE = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_]*)\}")
 
 
 class YamlJobRepository(JobRepository):
-    """Jobs kept as YAML files: one per job, `<directory>/<name>.yaml`.
+    """Jobs kept as YAML files: one per job, `<directory>/<extraction>/jobs/<name>.yaml`.
 
     The name of the job is that of the file. Format:
 
@@ -39,10 +38,9 @@ class YamlJobRepository(JobRepository):
             path: ventas.csv     # can have {name} and {timestamp} (see RunJobService)
           format: csv
           skip_empty: true       # optional (by default, false); true: data without rows isn't written
-        schedule:                # optional; when it runs in server mode
-          cron: "0 6 * * *"
-          timezone: Europe/Madrid  # optional; by default, the local time
-        enabled: false           # optional (by default, true); false: the server mode doesn't serve it
+        enabled: false           # optional (by default, true); false: its extraction skips it
+
+    When it runs is up to its extraction (see YamlExtractionRepository): a job with a `schedule` isn't valid.
 
     In any text of the YAML, `${NAME}` is replaced when the job is read by that environment variable
     (e.g. of the .env), so the credentials aren't in the file of the job. If the variable isn't defined,
@@ -53,51 +51,53 @@ class YamlJobRepository(JobRepository):
     def __init__(self, directory: Path) -> None:
         self._directory = directory
 
-    def find(self, name: str) -> Job | None:
-        path = self._path(name)
+    def find(self, extraction: str, name: str) -> Job | None:
+        path = self._path(extraction, name)
         if not path.is_file():
             return None
-        return self._read(path)
+        return self._read(extraction, path)
 
-    def find_names(self) -> list[str]:
-        if not self._directory.is_dir():
-            return []
-        return [path.stem for path in sorted(self._directory.glob("*.yaml"))]
+    def find_names(self, extraction: str) -> list[str]:
+        return [path.stem for path in sorted((self._directory / extraction / "jobs").glob("*.yaml"))]
 
     def find_all(self) -> list[Job]:
-        return [self._read(self._path(name)) for name in self.find_names()]
+        return [
+            self._read(path.parent.parent.name, path) for path in sorted(self._directory.glob("*/jobs/*.yaml"))
+        ]
 
     def save(self, job: Job) -> None:
-        self._directory.mkdir(parents=True, exist_ok=True)
         data: dict[str, Any] = {"origin": _endpoint_to_dict(job.origin)}
         transforms = _transforms_to_dict(job)
         if transforms:
             data["transforms"] = transforms
         data["destination"] = _endpoint_to_dict(job.destination)
-        if job.schedule is not None:
-            data["schedule"] = _schedule_to_dict(job.schedule)
         if not job.enabled:
             data["enabled"] = False
         text = yaml.safe_dump(data, sort_keys=False, allow_unicode=True)
-        self._path(job.name).write_text(text, encoding="utf-8")
+        path = self._path(job.extraction, job.name)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
 
-    def delete(self, name: str) -> None:
-        self._path(name).unlink(missing_ok=True)
+    def delete(self, extraction: str, name: str) -> None:
+        self._path(extraction, name).unlink(missing_ok=True)
 
-    def _path(self, name: str) -> Path:
-        return self._directory / f"{name}.yaml"
+    def _path(self, extraction: str, name: str) -> Path:
+        return self._directory / extraction / "jobs" / f"{name}.yaml"
 
-    def _read(self, path: Path) -> Job:
+    def _read(self, extraction: str, path: Path) -> Job:
         try:
             data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
-        except yaml.YAMLError as exc:
+        except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
             raise InvalidJobError(f"Not a valid job in {path}: {exc}") from exc
         # Looked at before validating the rest, to know if it is disabled even if it isn't valid
         enabled = data.get("enabled", True) if isinstance(data, dict) else True
         try:
+            if "schedule" in data:
+                raise ValueError("A job has no 'schedule' of its own: move it to the .yaml of its extraction")
             data = _expand_variables(data)
             transforms = data.get("transforms") or {}
             return Job(
+                extraction=extraction,
                 name=path.stem,
                 origin=Origin(*_endpoint_from_dict(data["origin"])),
                 destination=Destination(
@@ -106,8 +106,7 @@ class YamlJobRepository(JobRepository):
                 ),
                 before=_transformations_from_list(transforms.get("before") or []),
                 after=_transformations_from_list(transforms.get("after") or []),
-                schedule=_schedule_from_dict(data.get("schedule")),
-                enabled=_enabled_from_value(enabled),
+                enabled=_boolean("enabled", enabled),
             )
         except (AttributeError, KeyError, TypeError, ValueError) as exc:
             raise InvalidJobError(f"Not a valid job in {path}: {exc!r}", enabled=enabled is not False) from exc
@@ -152,27 +151,10 @@ def _transformations_from_list(data: list[dict[str, Any]]) -> tuple[Transformati
     )
 
 
-def _schedule_from_dict(data: dict[str, Any] | None) -> Schedule | None:
-    if data is None:
-        return None
-    timezone = data.get("timezone")
-    return Schedule(cron=str(data["cron"]), timezone=None if timezone is None else str(timezone))
-
-
-def _enabled_from_value(value: Any) -> bool:
-    return _boolean("enabled", value)
-
-
 def _boolean(key: str, value: Any) -> bool:
     if not isinstance(value, bool):
         raise ValueError(f"'{key}' must be true or false, not {value!r}")
     return value
-
-
-def _schedule_to_dict(schedule: Schedule) -> dict[str, Any]:
-    if schedule.timezone is None:
-        return {"cron": schedule.cron}
-    return {"cron": schedule.cron, "timezone": schedule.timezone}
 
 
 def _transforms_to_dict(job: Job) -> dict[str, Any]:

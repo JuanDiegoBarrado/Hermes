@@ -10,7 +10,7 @@ from infrastructure.adapters.repositories.transformation_repositories.python_tra
     PythonTransformationRepository,
 )
 
-TRANSFORMS = PythonTransformationRepository(Path(__file__).parents[3] / "examples" / "transforms")
+TRANSFORMS = PythonTransformationRepository(Path(__file__).parents[3] / "examples" / "extractions")
 
 
 def test_select_columns():
@@ -21,7 +21,7 @@ def test_select_columns():
     """
     data = pd.DataFrame({"a": [1], "b": [2], "c": [3]})
 
-    assert list(TRANSFORMS.find("simpsons.select_columns")(data, columns=["c", "a"])) == ["c", "a"]
+    assert list(TRANSFORMS.find("simpsons", "simpsons.select_columns")(data, columns=["c", "a"])) == ["c", "a"]
 
 
 def gym(**changes) -> pd.DataFrame:
@@ -40,7 +40,7 @@ def test_gym_series_keeps_the_valid_rows_of_the_series_sheets():
     """
     data = pd.concat([gym(), gym(Validez="No", num=2), gym(sheet="resumen", num=3), gym(num=4)], ignore_index=True)
 
-    result = TRANSFORMS.find("gimnasio.series")(data)
+    result = TRANSFORMS.find("health", "gimnasio.series")(data)
 
     assert result.to_csv(index=False, lineterminator="\n") == (
         "fecha,num,ejercicio,peso,reps,rir,rpe\n"
@@ -66,7 +66,7 @@ def test_gym_series_rejects_an_excel_it_does_not_understand(data):
     If it fails: an Excel with another layout would be archived as delivered, with its series lost.
     """
     with pytest.raises(ValueError):
-        TRANSFORMS.find("gimnasio.series")(data)
+        TRANSFORMS.find("health", "gimnasio.series")(data)
 
 
 def test_garmin_activities():
@@ -82,7 +82,7 @@ def test_garmin_activities():
         {"activityId": 1, "startTimeLocal": "2026-03-10 07:00:00", "activityType": {"typeKey": "running"},
          "duration": 1500.0, "distance": 5000.0, "averageSpeed": 1000 / 300, "averageHR": 150.4},
     ])
-    activities = TRANSFORMS.find("garmin.activities")
+    activities = TRANSFORMS.find("health", "garmin.activities")
 
     result = activities(data)
 
@@ -100,7 +100,7 @@ def test_garmin_activities_of_a_day_without_any():
 
     If it fails: a rest day would fail, or deliver a file without its header.
     """
-    result = TRANSFORMS.find("garmin.activities")(pd.DataFrame([]))
+    result = TRANSFORMS.find("health", "garmin.activities")(pd.DataFrame([]))
 
     assert len(result) == 0
     assert {"date", "activity_id", "location"} <= set(result.columns)
@@ -128,7 +128,7 @@ def test_garmin_daily_summary():
          "weigh_ins": None},
     ])
 
-    full, empty = TRANSFORMS.find("garmin.daily_summary")(data).to_dict(orient="records")
+    full, empty = TRANSFORMS.find("health", "garmin.daily_summary")(data).to_dict(orient="records")
 
     assert (full["steps"], full["sleep_hours"], full["training_readiness"], full["weight_kg"]) == (8000, 7.5, 70, 79.5)
     assert pd.isna(full["stress_avg"]) and pd.isna(full["hrv_status"])

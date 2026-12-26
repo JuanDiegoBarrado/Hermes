@@ -1,5 +1,4 @@
-# Reads a character of a public API and keeps three of its columns. It has no schedule, so it only runs when
-# asked: python engine/src/main.py run simpsons_personajes
+# Reads a character of a public API and keeps three of its columns
 origin:
   location:
     system: http

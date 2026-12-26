@@ -14,5 +14,3 @@ destination:
     url: ${DELIVERY_URL}/series_gimnasio
     basic_auth: ${DELIVERY_AUTH}
   format: csv
-schedule:
-  cron: "0 6 * * *"

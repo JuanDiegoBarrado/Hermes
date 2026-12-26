@@ -9,30 +9,31 @@ from application.ports.repositories.transformation_repository import Transformat
 
 
 class PythonTransformationRepository(TransformationRepository):
-    """Transformation functions in Python files: `<directory>/<file>.py`.
+    """Transformation functions in Python files: `<directory>/<extraction>/transforms/<file>.py`.
 
-    "simpsons.select_columns" is the function `select_columns` of `<directory>/simpsons.py`. The functions
-    that start with "_" are helpers, not transformations.
+    "simpsons.select_columns" is the function `select_columns` of the simpsons.py of that extraction. The
+    functions that start with "_" are helpers, not transformations.
     """
 
     def __init__(self, directory: Path) -> None:
         self._directory = directory
 
-    def find(self, name: str) -> Callable[..., Any] | None:
+    def find(self, extraction: str, name: str) -> Callable[..., Any] | None:
         file_name, _, function_name = name.rpartition(".")
-        path = self._directory / f"{file_name}.py"
+        path = self._folder(extraction) / f"{file_name}.py"
         if not file_name or not path.is_file():
             return None
         return _functions(_import(path)).get(function_name)
 
-    def find_all(self) -> dict[str, Callable[..., Any]]:
-        if not self._directory.is_dir():
-            return {}
+    def find_all(self, extraction: str) -> dict[str, Callable[..., Any]]:
         return {
             f"{path.stem}.{function_name}": function
-            for path in sorted(self._directory.glob("*.py"))
+            for path in sorted(self._folder(extraction).glob("*.py"))
             for function_name, function in _functions(_import(path)).items()
         }
+
+    def _folder(self, extraction: str) -> Path:
+        return self._directory / extraction / "transforms"
 
 
 def _import(path: Path) -> ModuleType:
