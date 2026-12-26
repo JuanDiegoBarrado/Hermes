@@ -9,7 +9,7 @@ services:
     environment:
       # Where the workspace is inside the container. The WORKSPACE_DIR of the .env is where it is on this machine
       WORKSPACE_DIR: /workspace
-      # The local time, for the jobs that don't say their timezone
+      # The local time, for the logs and the extractions that don't say their timezone
       TZ: ${TZ:-UTC}
     extra_hosts:
       # So a job can reach another service of this machine, by its port: http://host.docker.internal:<port>
@@ -20,8 +20,15 @@ services:
         target: /workspace
         bind:
           # A wrong WORKSPACE_DIR is an error, instead of a new empty folder that belongs to root. Docker
-          # Desktop creates it anyway: there it is Hermes that stops, as it has no jobs/
+          # Desktop creates it anyway: there it is Hermes that stops, as it has no extractions/
           create_host_path: false
+    # What goes to the screen, which Docker keeps without a limit if there is none. The log of each run is in
+    # data/logs/ of the workspace
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
 
   # To upload files to data/input/ over HTTP (engine/src/input_server.py). Optional: it only starts with
   # COMPOSE_PROFILES=input in the .env
@@ -45,3 +52,4 @@ services:
         target: /input
         bind:
           create_host_path: false
+    logging: *logging
