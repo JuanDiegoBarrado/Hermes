@@ -1,5 +1,6 @@
 """In-memory doubles of the ports, shared by the tests of the services."""
 
+from contextlib import AbstractContextManager, nullcontext
 from datetime import datetime
 
 from application.ports.filesystem_lister import FilesystemLister
@@ -8,6 +9,7 @@ from application.ports.reader import Reader
 from application.ports.repositories.extraction_repository import ExtractionRepository
 from application.ports.repositories.job_repository import JobRepository
 from application.ports.repositories.transformation_repository import TransformationRepository
+from application.ports.run_log import RunLog
 from application.ports.writer import Writer
 from domain.extraction import Extraction
 from domain.job import Job
@@ -115,6 +117,17 @@ class MemoryFiles:
                 memory.files[self._path] = content
 
         self.lister, self.reader, self.writer = MemoryLister, MemoryReader, MemoryWriter
+
+
+class RecordingRunLog(RunLog):
+    """Writes down the runs whose log is opened, as (extraction, job)."""
+
+    def __init__(self) -> None:
+        self.executions: list[tuple[str, str | None]] = []
+
+    def execution(self, extraction: str, job: str | None = None) -> AbstractContextManager[None]:
+        self.executions.append((extraction, job))
+        return nullcontext()
 
 
 class RecordingNotifier(Notifier):

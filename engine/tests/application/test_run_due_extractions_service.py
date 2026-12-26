@@ -4,7 +4,7 @@ from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
-from doubles import MemoryExtractions, RecordingNotifier
+from doubles import MemoryExtractions, RecordingNotifier, RecordingRunLog
 
 from application.ports.repositories.extraction_repository import InvalidExtractionError
 from application.services.run_due_extractions_service import RunDueExtractionsService
@@ -33,9 +33,11 @@ def extraction(name: str, cron: str | None = "0 6 * * *", enabled: bool = True) 
 
 
 def server(
-    extractions: MemoryExtractions, run_extraction: RecordingRunExtraction, notifier=None
+    extractions: MemoryExtractions, run_extraction: RecordingRunExtraction, notifier=None, run_log=None
 ) -> RunDueExtractionsService:
-    return RunDueExtractionsService(extractions, run_extraction, late_after=timedelta(minutes=15), notifier=notifier)
+    return RunDueExtractionsService(
+        extractions, run_extraction, run_log or RecordingRunLog(), late_after=timedelta(minutes=15), notifier=notifier
+    )
 
 
 def test_an_extraction_runs_at_its_time_and_once():
@@ -189,20 +191,22 @@ def test_the_server_goes_on_without_a_working_notifier(notifier):
 def test_an_invalid_extraction_is_notified_once_and_the_rest_run(names):
     """
     Checks: an extraction that can't be read doesn't stop the others, whether or not they are named (the test
-    id says which), and is notified on the first pass, with its error and no time, but not on the next ones.
+    id says which). On the first pass, but not on the next ones, it leaves a log and is notified with its error
+    and no time.
 
     If it fails: one wrong file would leave everything else without running, nobody would know that the
-    extraction doesn't run, or an e-mail would come every 15 minutes.
+    extraction doesn't run, or an e-mail and a log would come every 15 minutes.
     """
     extractions, run_extraction = MemoryExtractions(extraction("good")), RecordingRunExtraction()
     extractions.extractions["draft"] = InvalidExtractionError("wrong cron")
-    notifier = RecordingNotifier()
-    service = server(extractions, run_extraction, notifier)
+    notifier, run_log = RecordingNotifier(), RecordingRunLog()
+    service = server(extractions, run_extraction, notifier, run_log)
     service.execute(NOON, names)
     service.execute(SIX, names)
 
     assert run_extraction.ran == ["good"]
     assert notifier.failures == [("draft", "wrong cron", None)]
+    assert run_log.executions == [("draft", None)]
 
 
 def test_an_invalid_extraction_is_notified_again_if_its_error_changes():

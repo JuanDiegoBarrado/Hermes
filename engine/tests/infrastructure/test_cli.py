@@ -4,6 +4,7 @@ import signal
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from doubles import RecordingRunLog
 
 from application.ports.repositories.extraction_repository import InvalidExtractionError
 from application.ports.repositories.job_repository import InvalidJobError
@@ -55,25 +56,55 @@ def restore_signals():
         signal.signal(getattr(signal, name), handler)
 
 
+def hermes(*arguments: str, run_job=None, run_extraction=None, passes=None, run_log=None, wakeup_seconds=1) -> int:
+    """Runs that command line with the services given."""
+    return app.main(
+        app.parse(list(arguments)),
+        run_job or Services(),
+        run_extraction or Services(),
+        passes or Passes(),
+        run_log or RecordingRunLog(),
+        wakeup_seconds,
+    )
+
+
 @pytest.mark.parametrize(
-    "arguments, jobs, extractions",
+    "arguments, jobs, extractions, logs",
     [
-        pytest.param([], [], [()], id="everything"),
-        pytest.param(["shop"], [], [("shop",)], id="extraction"),
-        pytest.param(["shop/sales"], [("shop", "sales")], [], id="job"),
+        pytest.param([], [], [()], [], id="everything"),
+        pytest.param(["shop"], [], [("shop",)], [], id="extraction"),
+        pytest.param(["shop/sales"], [("shop", "sales")], [], [("shop", "sales")], id="job"),
     ],
 )
-def test_run_runs_what_it_is_asked(arguments, jobs, extractions):
+def test_run_runs_what_it_is_asked(arguments, jobs, extractions, logs):
     """
     Checks: `run` runs every enabled extraction, `run <extraction>` that one, and `run <extraction>/<job>` only
-    that job (the test id says which), and exits with 0.
+    that job (the test id says which), and exits with 0. It opens the log of a single job, and leaves those of
+    the extractions to their service.
 
-    If it fails: running one job by hand would launch its whole extraction, or the other way round.
+    If it fails: running one job by hand would launch its whole extraction, or the other way round, or a run
+    would leave no log, or two.
     """
-    run_job, run_extraction = Services(), Services()
+    run_job, run_extraction, run_log = Services(), Services(), RecordingRunLog()
 
-    assert app.main(["run", *arguments], run_job, run_extraction, Passes(), 1) == 0
+    assert hermes("run", *arguments, run_job=run_job, run_extraction=run_extraction, run_log=run_log) == 0
     assert (run_job.ran, run_extraction.ran) == (jobs, extractions)
+    assert run_log.executions == logs
+
+
+@pytest.mark.parametrize(
+    "arguments, log",
+    [(["run"], False), (["run", "shop", "--log"], True), (["serve"], True)],
+    ids=["run", "run with --log", "serve"],
+)
+def test_the_log_goes_to_a_file_in_serve_and_when_asked(arguments, log):
+    """
+    Checks: the command says that the log goes to a file in `serve` and in `run --log`, and not in `run` (the
+    test id says which).
+
+    If it fails: a run by hand would show nothing, or the server would leave no file.
+    """
+    assert app.parse(arguments).log is log
 
 
 @pytest.mark.parametrize(
@@ -96,20 +127,23 @@ def test_run_ends_with_1_when_something_goes_wrong(arguments, error):
     If it fails: whoever calls Hermes from a script couldn't tell a failure, or a mistyped name, from a run that
     went well.
     """
-    assert app.main(["run", *arguments], Services(error), Services(error), Passes(), 1) == 1
+    assert hermes("run", *arguments, run_job=Services(error), run_extraction=Services(error)) == 1
 
 
 def test_run_says_why_it_went_wrong(capsys, caplog):
     """
-    Checks: a name that doesn't exist is told in one line, and a job that fails with its whole error, also a
-    KeyError, which is a kind of LookupError as the one of a missing name.
+    Checks: a name that doesn't exist, of an extraction or of a job, is told without a traceback, and a job that
+    fails with its whole error, also a KeyError, which is a kind of LookupError as the one of a missing name.
 
     If it fails: running a job by hand to see why it fails wouldn't say why.
     """
-    app.main(["run", "shop/saels"], Services(NotFoundError("no such job")), Services(), Passes(), 1)
-    assert capsys.readouterr().err.strip() == "no such job"
+    hermes("run", "shpo", run_extraction=Services(NotFoundError("no such extraction")))
+    assert capsys.readouterr().err.strip() == "no such extraction"
 
-    app.main(["run", "shop/sales"], Services(KeyError("price")), Services(), Passes(), 1)
+    hermes("run", "shop/saels", run_job=Services(NotFoundError("no such job")))
+    assert "no such job" in caplog.text and "Traceback" not in caplog.text
+
+    hermes("run", "shop/sales", run_job=Services(KeyError("price")))
     assert "Traceback" in caplog.text and "KeyError: 'price'" in caplog.text
 
 
@@ -124,7 +158,7 @@ def test_serve_goes_on_until_it_is_stopped(arguments, names):
     already = datetime.now(timezone.utc) - timedelta(seconds=1)
     passes = Passes(already, OSError("cannot list the folder"), None)
 
-    assert app.main(["serve", *arguments], Services(), Services(), passes, 0.01) == 0
+    assert hermes("serve", *arguments, passes=passes, wakeup_seconds=0.01) == 0
     assert passes.names == [names] * 3
 
 
@@ -134,14 +168,11 @@ def test_serve_does_not_take_a_job(capsys):
 
     If it fails: the server would start, find no extraction with that name, and run nothing.
     """
-    passes = Passes()
-
     with pytest.raises(SystemExit) as error:
-        app.main(["serve", "shop/sales"], Services(), Services(), passes, 1)
+        app.parse(["serve", "shop/sales"])
 
     assert error.value.code != 0
     assert "extractions" in capsys.readouterr().err
-    assert passes.names == []
 
 
 def test_serve_sleeps_at_most_the_time_given():
@@ -153,6 +184,6 @@ def test_serve_sleeps_at_most_the_time_given():
     tomorrow = datetime.now(timezone.utc) + timedelta(days=1)
     started = datetime.now()
 
-    app.main(["serve"], Services(), Services(), Passes(tomorrow, None), 0.01)
+    hermes("serve", passes=Passes(tomorrow, None), wakeup_seconds=0.01)
 
     assert datetime.now() - started < timedelta(seconds=5)

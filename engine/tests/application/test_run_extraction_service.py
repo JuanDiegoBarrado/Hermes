@@ -1,7 +1,7 @@
 """Tests of RunExtractionService: which jobs of an extraction run, and what happens when one fails."""
 
 import pytest
-from doubles import MemoryExtractions, MemoryJobs
+from doubles import MemoryExtractions, MemoryJobs, RecordingRunLog
 
 from application.ports.repositories.extraction_repository import InvalidExtractionError
 from application.ports.repositories.job_repository import InvalidJobError
@@ -35,6 +35,12 @@ def job(extraction: str, name: str, enabled: bool = True) -> Job:
     return Job(extraction, name, Origin(nowhere, "csv"), Destination(nowhere, "csv"), enabled=enabled)
 
 
+def service(
+    extractions: MemoryExtractions, jobs: MemoryJobs, run_job: RecordingRunJob, run_log: RecordingRunLog | None = None
+) -> RunExtractionService:
+    return RunExtractionService(extractions, jobs, run_job, run_log or RecordingRunLog())
+
+
 def test_runs_the_enabled_jobs_of_the_extraction():
     """
     Checks: running an extraction runs its enabled jobs, and neither its disabled one nor those of another
@@ -47,7 +53,7 @@ def test_runs_the_enabled_jobs_of_the_extraction():
     extractions = MemoryExtractions(Extraction("shop", ("old", "sales", "stock")), Extraction("gym", ("sets",)))
     run_job = RecordingRunJob(jobs)
 
-    RunExtractionService(extractions, jobs, run_job).execute("shop")
+    service(extractions, jobs, run_job).execute("shop")
 
     assert run_job.ran == ["shop/sales", "shop/stock"]
 
@@ -61,7 +67,7 @@ def test_a_disabled_extraction_runs_if_asked_for():
     jobs = MemoryJobs(job("shop", "sales"))
     run_job = RecordingRunJob(jobs)
 
-    RunExtractionService(
+    service(
         MemoryExtractions(Extraction("shop", ("sales",), enabled=False)), jobs, run_job
     ).execute("shop")
 
@@ -77,7 +83,7 @@ def test_an_extraction_that_does_not_exist_fails():
     jobs = MemoryJobs()
 
     with pytest.raises(NotFoundError):
-        RunExtractionService(MemoryExtractions(), jobs, RecordingRunJob(jobs)).execute("shpo")
+        service(MemoryExtractions(), jobs, RecordingRunJob(jobs)).execute("shpo")
 
 
 def test_a_job_that_fails_does_not_stop_the_others():
@@ -94,7 +100,7 @@ def test_a_job_that_fails_does_not_stop_the_others():
     shop = Extraction("shop", ("broken", "draft", "sales", "stock"))
 
     with pytest.raises(JobsFailedError) as error:
-        RunExtractionService(MemoryExtractions(shop), jobs, run_job).execute("shop")
+        service(MemoryExtractions(shop), jobs, run_job).execute("shop")
 
     assert run_job.ran == ["shop/broken", "shop/sales", "shop/stock"]
     assert error.value.summary == "shop: 2 of 4 jobs failed (broken, draft)"
@@ -112,7 +118,7 @@ def test_a_disabled_job_that_cannot_be_read_is_skipped():
     jobs.jobs["shop", "draft"] = InvalidJobError("draft", enabled=False)
     run_job = RecordingRunJob(jobs)
 
-    RunExtractionService(MemoryExtractions(Extraction("shop", ("draft", "sales"))), jobs, run_job).execute("shop")
+    service(MemoryExtractions(Extraction("shop", ("draft", "sales"))), jobs, run_job).execute("shop")
 
     assert run_job.ran == ["shop/sales"]
 
@@ -130,7 +136,7 @@ def test_without_a_name_every_enabled_extraction_runs():
     )
     run_job = RecordingRunJob(jobs)
 
-    RunExtractionService(extractions, jobs, run_job).execute_enabled()
+    service(extractions, jobs, run_job).execute_enabled()
 
     assert run_job.ran == ["gym/sets", "shop/sales"]
 
@@ -149,6 +155,29 @@ def test_an_extraction_that_fails_does_not_stop_the_others():
     run_job = RecordingRunJob(jobs, broken=("sets",))
 
     with pytest.raises(ExtractionsFailedError, match="draft, gym"):
-        RunExtractionService(extractions, jobs, run_job).execute_enabled()
+        service(extractions, jobs, run_job).execute_enabled()
 
     assert run_job.ran == ["gym/sets", "shop/sales"]
+
+
+def test_every_extraction_that_runs_has_its_log():
+    """
+    Checks: execute_enabled opens one log for each extraction it runs, however many jobs it has, and one for
+    the one that can't be read, but none for the disabled one. Asking for one that doesn't exist opens none.
+
+    If it fails: a failure would leave no log, two extractions would share one, or a mistyped name would leave
+    a folder of logs.
+    """
+    jobs, run_log = MemoryJobs(job("gym", "sets"), job("shop", "sales"), job("shop", "stock")), RecordingRunLog()
+    extractions = MemoryExtractions(
+        Extraction("gym", ("sets",)), Extraction("off", (), enabled=False), Extraction("shop", ("sales", "stock"))
+    )
+    extractions.extractions["draft"] = InvalidExtractionError("wrong cron")
+    run_extraction = service(extractions, jobs, RecordingRunJob(jobs), run_log)
+
+    with pytest.raises(ExtractionsFailedError):
+        run_extraction.execute_enabled()
+    with pytest.raises(NotFoundError):
+        run_extraction.execute("shpo")
+
+    assert run_log.executions == [("draft", None), ("gym", None), ("shop", None)]

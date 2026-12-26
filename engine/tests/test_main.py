@@ -1,5 +1,6 @@
 """Tests of main.py: what Hermes takes from the environment when it starts, and how it is wired."""
 
+import logging
 from pathlib import Path
 
 import pytest
@@ -101,6 +102,50 @@ def test_a_workspace_of_hermes_1_stops_hermes_and_says_what_to_do(monkeypatch, t
 
     with pytest.raises(ValueError, match="extractions/<name>/jobs/"):
         main.workspace_dir()
+
+
+@pytest.mark.parametrize(
+    "arguments, files",
+    [
+        (["run"], []),
+        (["run", "shop/sales"], []),
+        (["run", "--log"], ["draft/*.log", "shop/*.log"]),
+        (["run", "shop/sales", "--log"], ["shop/*_sales.log"]),
+    ],
+    ids=["run", "run a job", "run with --log", "run a job with --log"],
+)
+def test_the_log_of_a_run_goes_to_the_screen_or_to_its_file(monkeypatch, tmp_path, caplog, arguments, files):
+    """
+    Checks: the whole program, from its command line. `run` writes no files and shows what each job does; with
+    --log, each run leaves its file in data/logs/ of the workspace, also that of an extraction that can't be
+    read, and what each job does isn't shown (the test id says which).
+
+    If it fails: the logs would be somewhere the workspace doesn't cover, and be lost with the container, or
+    --log would do nothing.
+    """
+    monkeypatch.setenv("WORKSPACE_DIR", str(tmp_path))
+    (tmp_path / "data" / "input").mkdir(parents=True)
+    (tmp_path / "data" / "input" / "in.csv").write_text("a\n1\n", encoding="utf-8")
+    for path, text in {
+        "draft/draft.yaml": "schedule: {cron: every day}",
+        "shop/shop.yaml": "",
+        "shop/jobs/sales.yaml": """
+origin: {location: {system: input, path: in.csv}, format: csv}
+destination: {location: {system: output, path: out.csv}, format: csv}
+""",
+    }.items():
+        file = tmp_path / "extractions" / path
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+
+    with caplog.at_level(logging.INFO):
+        main.start(arguments)
+
+    logs = tmp_path / "data" / "logs"
+    assert len(list(logs.rglob("*.log"))) == len(files)
+    assert all(len(list(logs.glob(pattern))) == 1 for pattern in files)
+    assert ("shop/sales: done" in caplog.text) == (not files)
+    assert (tmp_path / "data" / "output" / "out.csv").is_file()
 
 
 def run(workspace: Path, name: str, job: str) -> None:

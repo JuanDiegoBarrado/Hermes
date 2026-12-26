@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 
 from application.ports.notifier import Notifier
 from application.ports.repositories.extraction_repository import ExtractionRepository, InvalidExtractionError
+from application.ports.run_log import RunLog
 from application.services.run_extraction_service import JobsFailedError, RunExtractionService
 from domain.schedule import Schedule
 
@@ -33,18 +34,22 @@ class RunDueExtractionsService:
     neither known nor logged.
 
     If there is a `notifier`, it is told once of every run that fails, however many of its jobs did, and of
-    every extraction that can't be read: also once, not on every pass, unless its error changes.
+    every extraction that can't be read: also once, not on every pass, unless its error changes. With each
+    e-mail there is a log of `run_log`: RunExtractionService writes that of a run, and this one that of an
+    extraction that can't be read.
     """
 
     def __init__(
         self,
         extractions: ExtractionRepository,
         run_extraction: RunExtractionService,
+        run_log: RunLog,
         late_after: timedelta,
         notifier: Notifier | None = None,
     ) -> None:
         self._extractions = extractions
         self._run_extraction = run_extraction
+        self._run_log = run_log
         self._late_after = late_after
         self._notifier = notifier
         self._planned: dict[str, _Planned] = {}
@@ -84,7 +89,9 @@ class RunDueExtractionsService:
         told, self._invalid = self._invalid, invalid
         for name, error in invalid.items():
             if told.get(name) != error:
-                logger.error("%s: failed, it is not a valid extraction\n%s", name, error)
+                logger.error("%s: it won't run, it is not a valid extraction", name)
+                with self._run_log.execution(name):
+                    logger.error("%s: failed, it is not a valid extraction\n%s", name, error)
                 self._notify_failure(name, error)
 
     def _run(self, name: str, now: datetime) -> None:

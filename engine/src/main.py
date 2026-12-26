@@ -1,10 +1,10 @@
 """Where Hermes starts: puts the pieces together and launches the command line.
 
-    python engine/src/main.py run [extraction | extraction/job]
+    python engine/src/main.py run [extraction | extraction/job] [--log]
     python engine/src/main.py serve [extraction ...]
 
 Everything of the user is in the workspace: the extractions in extractions/, each with its jobs and its
-transformations, and the data in data/.
+transformations, and the data in data/, with the logs in data/logs/.
 
 Settings, in the .env in the folder of Hermes (a variable already set in the environment wins):
     WORKSPACE_DIR           the folder of the workspace, absolute or relative to that of Hermes (by
@@ -55,13 +55,15 @@ from infrastructure.adapters.repositories.job_repositories.yaml_job_repository i
 from infrastructure.adapters.repositories.transformation_repositories.python_transformation_repository import (
     PythonTransformationRepository,
 )
+from infrastructure.adapters.run_logs.file_run_log import FileRunLog
+from infrastructure.adapters.run_logs.screen_run_log import ScreenRunLog
 from infrastructure.adapters.serializers.csv_serializer import CsvSerializer
 from infrastructure.adapters.serializers.json_serializer import JsonSerializer
 from infrastructure.adapters.serializers.yaml_serializer import YamlSerializer
 from infrastructure.adapters.writers.filesystem_writer import FilesystemWriter
 from infrastructure.adapters.writers.http_writer import HttpWriter
 from infrastructure.adapters.writers.s3_writer import S3Writer
-from infrastructure.cli.app import main
+from infrastructure.cli.app import main, parse
 
 # The folder of Hermes, with the .env and, by default, the workspace. In the Docker image it is /
 ROOT = Path(__file__).resolve().parents[2]
@@ -147,17 +149,24 @@ def build_run_job_service(jobs: YamlJobRepository, workspace: Path) -> RunJobSer
     )
 
 
-if __name__ == "__main__":
-    load_dotenv(ROOT / ".env")
+def start(argv: list[str]) -> int:
+    """Puts everything together and does what the command line asks for. Returns the exit code."""
+    args = parse(argv)
     wakeup = wakeup_seconds()
     workspace = workspace_dir()
     extractions = YamlExtractionRepository(workspace / "extractions")
     jobs = YamlJobRepository(workspace / "extractions")
+    run_log = FileRunLog(workspace / "data" / "logs") if args.log else ScreenRunLog()
     run_job = build_run_job_service(jobs, workspace)
-    run_extraction = RunExtractionService(extractions, jobs, run_job)
+    run_extraction = RunExtractionService(extractions, jobs, run_job, run_log)
     # How late a run has to be to be logged: the loop wakes up at the time of each run, so going over the
     # longest it waits only happens if the machine was asleep or very busy.
     run_due_extractions = RunDueExtractionsService(
-        extractions, run_extraction, late_after=timedelta(seconds=wakeup), notifier=build_notifier()
+        extractions, run_extraction, run_log, late_after=timedelta(seconds=wakeup), notifier=build_notifier()
     )
-    sys.exit(main(sys.argv[1:], run_job, run_extraction, run_due_extractions, wakeup))
+    return main(args, run_job, run_extraction, run_due_extractions, run_log, wakeup)
+
+
+if __name__ == "__main__":
+    load_dotenv(ROOT / ".env")
+    sys.exit(start(sys.argv[1:]))
